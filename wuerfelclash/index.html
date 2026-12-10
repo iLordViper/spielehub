@@ -614,7 +614,9 @@ function zeichneChat(){
 document.addEventListener('submit',e=>{if(e.target.id!=='chatForm')return;e.preventDefault();const i=$('#chatIn');sende(i.value);i.value='';i.focus()});
 
 /* ---------- 8. Ansichten ---------- */
-function go(v){W.view=v;render()}
+/* Online-Liste nur in Menü/Warteraum mitlesen (spart Datenbank-Lesezugriffe, siehe shared/firebase.js). */
+function presSteuern(){if(W.pres)(W.view.name==='menu'||W.view.name==='raum'?W.pres.resume():W.pres.pause())}
+function go(v){W.view=v;presSteuern();render()}
 function render(){
  const n=W.view.name;document.body.classList.toggle('full',n==='spiel'||n==='ergebnis');
  renderTop();const vw=$('#view');
@@ -851,7 +853,7 @@ async function boot(){
  if(fb){W.online=true;W.fs=fb.fs;W.uid=fb.uid;
   try{const s=await W.fs.doc('profiles/'+W.uid).get();if(s.exists&&s.data().name)W.me={...(W.me||{}),...s.data()}}catch(e){}
   W.fs.collection('profiles').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());W.profiles=m;if(W.view.name==='menu')render()},()=>{});
-  HubFirebase.presence(W.fs,W.uid,ids=>{W.onlineIds=ids;if(W.view.name==='menu')render();else renderTop()});
+  W.pres=HubFirebase.presence(W.fs,W.uid,ids=>{W.onlineIds=ids;if(W.view.name==='menu')render();else renderTop()});presSteuern();
  }
  await ladeStand();
  if(W.online){
