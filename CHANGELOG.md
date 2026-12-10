@@ -1,5 +1,40 @@
 # Änderungen
 
+## 1.4.0 – 10.12.2026 – Drei Partyspiele für den Tisch
+
+Gemeinsamer Bauplan: `docs/partyspiele-bauplan.md`. Alle drei werden am Tisch gespielt, jeder am eigenen Handy (Raum-Code zum Beitreten, Link teilen) oder mit **einem Handy für alle** ohne Internet. **Kein Chat** – man sitzt ja zusammen. Bis 16 Leute pro Raum.
+
+**Neues Spiel: Agentenclash** (`agentenclash/`, Doku: `docs/agentenclash.md`)
+- Alle bekommen geheim denselben Ort und eine Rolle – nur der Agent nicht. Reihum ausfragen, anklagen (einstimmig = enttarnt), der Agent darf den Ort raten.
+- 107 Orte in 7 Paketen mit 876 Rollen, 48 Beispielfragen, Spickzettel mit allen Orten zum Abhaken.
+- Akte im Agenten-Look nur per „gedrückt halten“ sichtbar.
+
+**Neues Spiel: Nachtclash** (`nachtclash/`, Doku: `docs/nachtclash.md`)
+- Werwolf mit dem Handy als Spielleiter: Sprachansage, Wind, Wolfsheulen und Kirchenglocke, Nacht- und Tag-Szene.
+- 10 Rollen: Werwolf, Dorfbewohner, Seherin, Hexe, Jäger, Amor, Beschützer und neu Dorftrottel, Schlafwandler, Nachtwächter. Rollenvorschlag für 5–16 Leute.
+- Nachts tippen alle etwas, damit niemand verrät, wer eine Nachtrolle hat. Tote sehen in der Geisterstunde alle Rollen.
+- Erzähler-Modus: ein Handy, ein Mensch moderiert, die App rechnet Tode, Tränke, Jäger, Liebespaar und Sieg aus.
+
+**Neues Spiel: Schätzclash** (`schaetzclash/`, Doku: `docs/schaetzclash.md`)
+- 422 Schätzfragen in 11 Kategorien, verdeckt schätzen, dann Wettrunde mit Chips und Quoten, Auflösung als Show am Zahlenstrahl, Volltreffer ab 2 % Abstand.
+- Eigener großer Ziffernblock mit Tsd./Mio./Mrd., Solo-Training mit Rekord.
+
+**Hub**
+- 3 neue Spielkacheln, Ranglisten, 5 neue Erfolge (Meisterspion, Spürnase, Rudelführer, Überlebenskünstler, Augenmaß). „Allrounder“ verlangt jetzt alle 7 Spiele.
+- **Sparsame Online-Anzeige** (`shared/firebase.js`): Die Liste, wer online ist, wird nur noch im Hub, im Menü und im Warteraum mitgelesen und nur, solange das Handy entsperrt ist – nicht während einer Partie. Spart den größten Teil der täglichen Datenbank-Lesezugriffe (Gratis-Tarif). Würfel-, Kritzel- und Puttclash nutzen das ebenfalls.
+
+**Datenbank** (Regeln vorher gesichert)
+- Neu: `geheim/{uid}` (nur der Spieler selbst und die Spielleitung lesen) und `aktionen/{uid}` (verdeckte Eingaben) unter jeder Partie; Warteraum bis 16 Leute für die drei Partyspiele.
+- Regeln am 10.12.2026 veröffentlicht und live geprüft: Mitspieler können fremde Rollen, die Leitungsakte und fremde Eingaben nicht lesen (permission-denied), die Spielleitung schon.
+
+**Live-Test 10.12.2026** (echte Datenbank, 2–5 Testspieler, danach alles gelöscht)
+- Schätzclash: Beitritt per Code, 5 Fragen mit verdeckten Schätzungen, Wettrunde, Auflösung, Münzen/Punkte gebucht.
+- Agentenclash: Agent errät den Ort, Anklage mit einstimmiger Abstimmung, Neuladen mitten in der Runde („Partie läuft · Weiter“), Gastgeber verlässt → Leitung geht an den nächsten über.
+- Nachtclash: 5 Spieler, Rollen ansehen, Werwolf/Seherin/Hexe in der Nacht, Ablenkaufgaben für alle anderen, Morgen, Dorf gewinnt, Abrechnung (Sieger +5, sonst +1 Münze). Keine Konsolenfehler.
+
+**Werkzeuge**
+- `tools/datensicherung.mjs` sichert die drei neuen Spiele mit (ohne geheim/aktionen).
+
 ## 1.3.0 – 23.11.2026 – Puttclash (Minigolf)
 
 **Neues Spiel: Puttclash** (`puttclash/`, Doku: `docs/puttclash.md`, Bauplan: `puttclash/FORMAT.md`)

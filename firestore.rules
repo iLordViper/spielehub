@@ -6,6 +6,12 @@ service cloud.firestore {
 
     function signedIn() { return request.auth != null; }
     function isMe(uid) { return signedIn() && request.auth.uid == uid; }
+    // Spielleitung einer Partie: Gastgeber (host) und – falls er weg ist – der
+    // vertretende Leiter (Feld leiter). Nur sie dürfen geheime Rollen verteilen.
+    function leitung(spiel, id) {
+      let r = get(/databases/$(database)/documents/partien/$(spiel)/liste/$(id)).data;
+      return [r.host, r.get('leiter', r.host)];
+    }
 
     // Spielerprofile: alle Spieler dürfen lesen, jeder schreibt nur sein eigenes
     match /profiles/{uid} {
@@ -76,6 +82,10 @@ service cloud.firestore {
                     || (resource.data.status == 'warten' && resource.data.players.size() == 1
                         && request.auth.uid in request.resource.data.players)
                     || (resource.data.status == 'lobby' && resource.data.players.size() < 8
+                        && request.auth.uid in request.resource.data.players)
+                    // Partyspiele (seit 1.4.0): Warteraum bis 16 Leute.
+                    || (spiel in ['agentenclash', 'nachtclash', 'schaetzclash']
+                        && resource.data.status == 'lobby' && resource.data.players.size() < 16
                         && request.auth.uid in request.resource.data.players));
       allow delete: if signedIn() && request.auth.uid in resource.data.players;
       // Zeichenstriche (Kritzelclash): lesen alle, schreiben/löschen nur Mitspieler.
@@ -91,6 +101,22 @@ service cloud.firestore {
                       && request.auth.uid in get(/databases/$(database)/documents/partien/$(spiel)/liste/$(id)).data.players;
         allow delete: if signedIn()
                       && request.auth.uid in get(/databases/$(database)/documents/partien/$(spiel)/liste/$(id)).data.players;
+      }
+      // GEHEIM (seit 1.4.0, Agenten-/Nacht-/Schätzclash): geheim/{uid} = was nur dieser
+      // Spieler wissen darf (Rolle, Ort, Rudel). Lesen: der Spieler selbst und die
+      // Spielleitung (host oder leiter der Partie). Schreiben: nur die Spielleitung.
+      match /geheim/{uid} {
+        allow read: if isMe(uid) || (signedIn() && request.auth.uid in leitung(spiel, id));
+        allow write: if signedIn() && request.auth.uid in leitung(spiel, id);
+      }
+      // AKTIONEN (seit 1.4.0): aktionen/{uid} = verdeckte Eingabe eines Spielers
+      // (Schätzung, Nachtaktion). Schreiben: nur er selbst und nur als Mitspieler.
+      // Lesen: er selbst und die Spielleitung. Löschen auch die Spielleitung.
+      match /aktionen/{uid} {
+        allow read: if isMe(uid) || (signedIn() && request.auth.uid in leitung(spiel, id));
+        allow create, update: if isMe(uid)
+                     && request.auth.uid in get(/databases/$(database)/documents/partien/$(spiel)/liste/$(id)).data.players;
+        allow delete: if isMe(uid) || (signedIn() && request.auth.uid in leitung(spiel, id));
       }
       // Chat einer Partie: nur Mitspieler schreiben, und nur unter eigenem Namen.
       // Nachrichten werden nie gelöscht (keine delete-Regel).
