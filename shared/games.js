@@ -107,6 +107,58 @@ const GAMES=[
   muenzen:(p,s)=>s.muenzen||0,
   siege:(p,s)=>s.siege||0,
   werte:(p,s)=>[[fmt(s.punkte),'Punkte'],[s.siege||0,'Siege'],[s.runden||0,'Runden'],[s.holeInOne||0,'Hole-in-One'],[s.bahnen||0,'Bahnen'],[Object.keys(s.plaetzeFertig||{}).length,'Plätze']]
+ },
+ /* ---- Partyspiele (1.4.0) – gemeinsamer Bauplan: docs/partyspiele-bauplan.md ---- */
+ {
+  id:'agentenclash',
+  name:'Agentenclash',
+  emoji:'🕵️',
+  pfad:'agentenclash/',
+  status:'live',
+  kurz:'Alle kennen den geheimen Ort – nur der Agent nicht. Fragt euch am Tisch aus und enttarnt ihn, bevor er den Ort errät.',
+  tags:['🎉 Party','👥 3–16','📱 Ein Handy','⚡ Live'],
+  farbe:['#4A5568','#1F2A44','#0B1222'],
+  spielstand:true,
+  live:true,
+  /* alsAgent = Runden als Agent, agentSiege = davon gewonnen, enttarnt = Agenten mit enttarnt */
+  punkte:(p,s)=>s.punkte||0,
+  muenzen:(p,s)=>s.muenzen||0,
+  siege:(p,s)=>s.siege||0,
+  werte:(p,s)=>[[fmt(s.punkte),'Punkte'],[s.siege||0,'Siege'],[s.spiele||0,'Partien'],[s.alsAgent||0,'Als Agent'],[s.agentSiege||0,'Agent gewonnen'],[s.enttarnt||0,'Enttarnt']]
+ },
+ {
+  id:'nachtclash',
+  name:'Nachtclash',
+  emoji:'🐺',
+  pfad:'nachtclash/',
+  status:'live',
+  kurz:'Werwölfe im Dorf! Das Handy ist der Spielleiter, mit Sprachansage, Hexe, Seherin, Jäger und Amor. Für 5–16 Leute.',
+  tags:['🌙 Werwolf','👥 5–16','🎙️ Erzähler','⚡ Live'],
+  farbe:['#5A4FCF','#2B2170','#140F3A'],
+  spielstand:true,
+  live:true,
+  /* alsWolf = Partien als Werwolf, wolfSiege/dorfSiege = Siege je Seite, ueberlebt = bis zum Ende überlebt */
+  punkte:(p,s)=>s.punkte||0,
+  muenzen:(p,s)=>s.muenzen||0,
+  siege:(p,s)=>s.siege||0,
+  werte:(p,s)=>[[fmt(s.punkte),'Punkte'],[s.siege||0,'Siege'],[s.spiele||0,'Partien'],[s.alsWolf||0,'Als Werwolf'],[s.wolfSiege||0,'Wolfssiege'],[s.ueberlebt||0,'Überlebt']]
+ },
+ {
+  id:'schaetzclash',
+  name:'Schätzclash',
+  emoji:'📏',
+  pfad:'schaetzclash/',
+  status:'live',
+  kurz:'Wie viele Knochen hat ein Mensch? Alle schätzen verdeckt, dann wird auf die beste Schätzung gewettet.',
+  tags:['🔢 Schätzen','🎲 Wetten','👥 2–16','⚡ Live'],
+  farbe:['#FFB020','#F06A00','#8A3A00'],
+  spielstand:true,
+  live:true,
+  /* volltreffer = höchstens 2 % daneben, fragen = beantwortet, rekord = bestes Solo-Training */
+  punkte:(p,s)=>s.punkte||0,
+  muenzen:(p,s)=>s.muenzen||0,
+  siege:(p,s)=>s.siege||0,
+  werte:(p,s)=>[[fmt(s.punkte),'Punkte'],[s.siege||0,'Siege'],[s.spiele||0,'Partien'],[s.volltreffer||0,'Volltreffer'],[fmt(s.fragen),'Fragen'],[fmt(s.rekord),'Solo-Rekord']]
  }
  /* Nächstes Spiel hier anhängen, z. B.:
  ,{

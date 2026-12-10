@@ -18,8 +18,10 @@
 
    Benutzung:
      const fb = await HubFirebase.start();   // {fs, uid} oder null bei Fehler
-     HubFirebase.presence(fs, uid, ids => …) // meldet „online“ und liefert
+     const pres = HubFirebase.presence(fs, uid, ids => …)
+                                             // meldet „online“ und liefert
                                              // die uids der anderen online
+     pres.pause() / pres.resume()            // Mitlesen aus/an (Partie läuft)
    ========================================================================== */
 const HUB_FIREBASE_CONFIG={
   apiKey:"AIzaSyAsPXT4DURd4zJIAr1WJnGx0qdUYKOsD4I",
@@ -59,15 +61,32 @@ const HubFirebase={
  /* Online-Anzeige. Funktioniert genau wie in Brainclash:
     Jeder schreibt alle 30 s presence/{uid} = {uid, at}. Wer in den letzten
     80 s ein Lebenszeichen gegeben hat, gilt als online – egal ob im Hub oder
-    in einem Spiel. onChange bekommt ein Set mit den uids der ANDEREN. */
+    in einem Spiel. onChange bekommt ein Set mit den uids der ANDEREN.
+
+    SPARSAM (seit 1.4.0): Das MITLESEN kostet am meisten – jedes Lebenszeichen
+    wird von jedem offenen Handy gelesen, bei 10 Leuten also 10 × 10
+    Lesezugriffe alle 30 s. Darum liest die Seite nur mit, solange sie
+    sichtbar ist (Handy nicht gesperrt, Tab vorne) UND nicht pausiert wurde.
+    Spiele rufen pres.pause() auf, sobald eine Partie läuft (dort braucht
+    niemand die Online-Liste), und pres.resume() zurück im Menü/Warteraum.
+    Das eigene Lebenszeichen wird weiter geschrieben, man bleibt also für die
+    anderen online. Rückgabe: {pause(), resume()}. */
  presence(fs,uid,onChange){
-  const ref=fs.collection('presence').doc(uid);let last=[];
+  const ref=fs.collection('presence').doc(uid);let last=[],abo=null,pausiert=false;
+  const sichtbar=()=>document.visibilityState==='visible';
   const beat=()=>ref.set({uid,at:Date.now()}).catch(()=>{});
-  beat();setInterval(()=>{if(document.visibilityState==='visible')beat()},30000);
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')beat()});
+  const emit=()=>{if(!onChange)return;const now=Date.now();onChange(new Set(last.filter(p=>p&&p.uid!==uid&&now-p.at<80000).map(p=>p.uid)))};
+  /* Mitlesen an/aus – je nach Sichtbarkeit und Pause. */
+  const pruefe=()=>{
+   const soll=!!onChange&&!pausiert&&sichtbar();
+   if(soll&&!abo)abo=fs.collection('presence').where('at','>',Date.now()-6*3600e3).onSnapshot(s=>{last=s.docs.map(d=>d.data());emit()},()=>{});
+   else if(!soll&&abo){abo();abo=null}
+  };
+  beat();pruefe();
+  setInterval(()=>{if(sichtbar())beat()},30000);
+  document.addEventListener('visibilitychange',()=>{if(sichtbar())beat();pruefe()});
   addEventListener('pagehide',()=>{ref.set({uid,at:0}).catch(()=>{})});
-  const emit=()=>{const now=Date.now();onChange(new Set(last.filter(p=>p&&p.uid!==uid&&now-p.at<80000).map(p=>p.uid)))};
-  fs.collection('presence').where('at','>',Date.now()-6*3600e3).onSnapshot(s=>{last=s.docs.map(d=>d.data());emit()},()=>{});
-  setInterval(emit,20000);
+  setInterval(()=>{if(abo)emit()},20000);
+  return{pause(){pausiert=true;pruefe()},resume(){pausiert=false;pruefe()}};
  }
 };

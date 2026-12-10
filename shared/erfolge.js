@@ -31,7 +31,13 @@ const HUB_ERFOLGE=[
  ['blick','👀','Scharfer Blick','25 Begriffe in Kritzelclash erraten',25,k=>k.stand('kritzelclash').erraten||0],
  ['kuenstler','🎨','Künstler','20 Bilder in Kritzelclash gemalt',20,k=>k.stand('kritzelclash').gemalt||0],
  ['ass','⛳','Hole-in-One!','Eine Minigolf-Bahn mit einem Schlag',1,k=>k.stand('puttclash').holeInOne||0],
- ['golfweltreise','🌍','Weltreise','Alle 6 Puttclash-Plätze durchgespielt',6,k=>Object.keys(k.stand('puttclash').plaetzeFertig||{}).length]
+ ['golfweltreise','🌍','Weltreise','Alle 6 Puttclash-Plätze durchgespielt',6,k=>Object.keys(k.stand('puttclash').plaetzeFertig||{}).length],
+ /* Partyspiele (1.4.0) */
+ ['meisterspion','🕵️','Meisterspion','3 Runden als Agent gewonnen',3,k=>k.stand('agentenclash').agentSiege||0],
+ ['spuernase','🔎','Spürnase','10 Agenten mit enttarnt',10,k=>k.stand('agentenclash').enttarnt||0],
+ ['rudel','🐺','Rudelführer','5 Siege als Werwolf',5,k=>k.stand('nachtclash').wolfSiege||0],
+ ['ueberleber','🌅','Überlebenskünstler','10 Nachtclash-Partien bis zum Ende überlebt',10,k=>k.stand('nachtclash').ueberlebt||0],
+ ['augenmass','🎯','Augenmaß','10 Volltreffer in Schätzclash',10,k=>k.stand('schaetzclash').volltreffer||0]
 ];
 /* Kontext für einen Spieler bauen und alle Erfolge auswerten. */
 function erfolgeVon(p,uid){
