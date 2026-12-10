@@ -3,7 +3,10 @@
 ## Das Firebase-Projekt
 
 - Projekt: **brainclash-7f1b0** ([Firebase-Konsole](https://console.firebase.google.com/))
-- Tarif: kostenlos (Spark): 50.000 Lesezugriffe und 20.000 Schreibzugriffe pro Tag
+- Tarif: kostenlos (Spark): 50.000 Lesezugriffe und 20.000 Schreibzugriffe pro Tag, für alle Spiele zusammen. Ist das aufgebraucht, geht online bis zum nächsten Morgen (9 Uhr deutscher Zeit, Mitternacht in Kalifornien) nichts mehr; die Offline-Modi laufen weiter.
+  - Größter Verbraucher war die Online-Anzeige. Seit 1.4.0 liest jedes Handy die Online-Liste nur noch im Hub, im Menü und im Warteraum mit (siehe `presence` in `shared/firebase.js`).
+  - Grobe Rechnung: Jedes Schreiben wird von jedem mitlesenden Handy einmal gelesen. Neue Spiele schreiben darum nur bei Phasenwechseln, nie im Sekundentakt.
+  - Wenn es trotzdem eng wird: In der Firebase-Konsole auf den Tarif „Blaze“ (Bezahlung nach Verbrauch) wechseln und ein Budget mit Warnung setzen. 100.000 Lesezugriffe kosten dort nur wenige Cent. Das muss Maximilian selbst machen (Zahlungsart).
 - Anmeldung: **Anonym** muss unter Authentication → Anmeldemethoden aktiv bleiben
 - Zugangsdaten für die Webseite stehen an **zwei** Stellen und müssen gleich sein:
   - `shared/firebase.js` → `HUB_FIREBASE_CONFIG` (Hub, Würfelclash und alle neuen Spiele)
@@ -22,13 +25,15 @@ Wer Browserdaten löscht, im privaten Fenster spielt oder das Gerät wechselt, b
 | Sammlung | Inhalt | Wer schreibt |
 |---|---|---|
 | `profiles/{uid}` | Name, Avatar, Banner **und** alle Brainclash-Werte (`points`, `wins`, `losses`, `muenzen` …) | Hub (nur `name`, `avatar`, `banner`, `lastSeen`, `createdAt`, mit *merge*) und Brainclash (ganzes Dokument) |
-| `presence/{uid}` | `{uid, at}`: letztes Lebenszeichen, für „online“ | Hub und alle Spiele, alle 30 Sekunden |
+| `presence/{uid}` | `{uid, at}`: letztes Lebenszeichen, für „online“ | Hub und alle Spiele, alle 30 Sekunden. Mitgelesen wird seit 1.4.0 nur, solange die Seite sichtbar ist und keine Partie läuft (`pres.pause()/resume()` in `shared/firebase.js`) – das spart den Großteil der Lesezugriffe |
 | `duels/…`, `duelchat/…`, `live/…`, `party/…`, `lobby/…` | Brainclash | Brainclash |
 | `spielstand/{spiel}/spieler/{uid}` | Spielstand je Spiel (z. B. Würfelclash: Punkte, Münzen, Siege, Rekord) | das jeweilige Spiel, nur der Spieler selbst |
 | `partien/{spiel}/liste/{id}` | Live-Partien (z. B. Würfelclash-Duelle) | Mitspieler |
 | `partien/{spiel}/liste/{id}/chat/{msg}` | Chat einer Partie | Mitspieler, nur unter eigenem Namen; nie gelöscht |
 | `partien/{spiel}/liste/{id}/zuege/{zug}/striche/{s}` | Zeichenstriche (Kritzelclash) | Mitspieler (anlegen, löschen für Rückgängig) |
 | `partien/{spiel}/liste/{id}/schuesse/{s}` | Schüsse mit Ballpfad (Puttclash, für die Geisterbälle) | Mitspieler, nur unter eigenem Namen |
+| `partien/{spiel}/liste/{id}/geheim/{uid}` | Geheimes für einen Spieler: Rolle, Ort, Rudel (Agenten-/Nacht-/Schätzclash) | nur die Spielleitung (`host` oder `leiter`); lesen nur der Spieler selbst und die Spielleitung |
+| `partien/{spiel}/liste/{id}/aktionen/{uid}` | Verdeckte Eingabe eines Spielers: Schätzung, Nachtaktion | nur der Spieler selbst; lesen er und die Spielleitung |
 
 ## Hauptprofil: Level, Münzen, Erfolge
 
@@ -45,7 +50,8 @@ Wer Browserdaten löscht, im privaten Fenster spielt oder das Gerät wechselt, b
 | `wc_stand`, `wc_lokal`, `wc_tipps`, `wc_ton` | Würfelclash: Statistik-Kopie, laufende lokale Partie, Einstellungen |
 | `kc_stand`, `kc_dicke`, `kc_ton`, `kc_wort_*` | Kritzelclash: Statistik-Kopie, Pinselgröße, Ton, eigener Begriff (falls die Seite beim Malen neu lädt) |
 | `pc_stand`, `pc_solo`, `pc_ton` | Puttclash: Statistik-Kopie, laufende Solo-Runde, Ton |
-| `hub_demo_profile`, `wc_demo_*`, `kc_demo_*`, `pc_demo_*` | Nur Testmodus `?demo` – absichtlich getrennt |
+| `ac_*`, `nc_*`, `sc_*` | Agentenclash, Nachtclash, Schätzclash (Einzelheiten in der jeweiligen Doku) |
+| `hub_demo_profile`, `wc_demo_*`, `kc_demo_*`, `pc_demo_*`, `ac_demo_*`, `nc_demo_*`, `sc_demo_*` | Nur Testmodus `?demo` – absichtlich getrennt |
 
 ## Regeln ändern
 

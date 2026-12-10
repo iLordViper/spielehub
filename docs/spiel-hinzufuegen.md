@@ -57,9 +57,13 @@ if (fb) {
   await ref.set({ punkte: (stand.punkte || 0) + 120, runden: (stand.runden || 0) + 1 }, { merge: true });
 
   // „online“ melden, damit Freunde dich im Hub sehen
-  HubFirebase.presence(fb.fs, fb.uid, ids => { /* ids = andere Spieler online */ });
+  const pres = HubFirebase.presence(fb.fs, fb.uid, ids => { /* ids = andere Spieler online */ });
+  // Sparen: Online-Liste nur in Menü/Warteraum mitlesen, während der Partie pausieren
+  // pres.pause();  …  pres.resume();   (Muster presSteuern() in docs/partyspiele-bauplan.md)
 }
 ```
+
+Partyspiele mit Warteraum, geheimen Rollen und Spielleitung: erst [partyspiele-bauplan.md](partyspiele-bauplan.md) lesen.
 
 **Regel:** Neue Spiele schreiben **nie** in `profiles/{uid}`. Brainclash speichert dort immer das ganze Dokument und könnte fremde Werte mit einem alten Stand überschreiben. Jedes neue Spiel hat seinen eigenen Bereich `spielstand/<kennung>/spieler/<uid>`.
 
