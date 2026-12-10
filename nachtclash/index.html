@@ -1,0 +1,1410 @@
+<!doctype html>
+<html lang="de">
+<head>
+<!-- ==========================================================================
+     NACHTCLASH (nachtclash/index.html) – Partyspiel im Spiele-Hub: Werwolf
+     --------------------------------------------------------------------------
+     5–16 Leute am Tisch, jeder mit seinem Handy. Das Handy ist der Spielleiter:
+     verteilt geheime Rollen, führt mit Sprachansage durch Nacht und Tag,
+     rechnet Tode, Tränke, Jäger, Liebespaar und Sieg aus.
+     Zweiter Modus ohne Internet: ERZÄHLER-MODUS – ein Handy, ein Mensch
+     moderiert, die App sagt an und rechnet.
+
+     Dateien: logik.js (Regeln, ohne Bildschirm) · inhalte.js (Rollen, Ansagen)
+              demo-db.js (Speicher-Datenbank für ?demo) · ../shared/* (Hub)
+     Bauplan aller Partyspiele: docs/partyspiele-bauplan.md
+     Doku: docs/nachtclash.md
+
+     WAS WO GESPEICHERT WIRD (nichts wird automatisch gelöscht):
+       partien/nachtclash/liste/{id}            der Raum – NUR Öffentliches
+       …/{id}/geheim/{uid}                      was nur dieser Spieler wissen darf
+                                                (Rolle, Rudel, Seherin-Blicke, Tränke …)
+       …/{id}/geheim/_spiel                     Gesamtzustand für die Spielleitung
+                                                (alle Rollen, Liebespaar, Zeitleiste)
+       …/{id}/aktionen/{uid}                    verdeckte Eingaben (Nachtaktion, Jägerschuss)
+       spielstand/nachtclash/spieler/{uid}      Punkte, Münzen, Siege …
+     Browser: nc_stand (Kopie), nc_ton, nc_stimme, nc_erz (laufender Erzähler-Modus),
+              nc_erz_namen (letzte Namen). Testmodus: nc_demo_…
+
+     Ablauf (Feld „phase“ im Raum, gesteuert vom Handy der Spielleitung = Feld „leiter“):
+       verteilen → nacht → [hexe] → morgen → [jaeger] → tag → abstimmung
+       → [stichwahl] → urteil → [jaeger] → nacht … bis status 'fertig'.
+     Die Spielleitung schreibt nur bei Phasenwechseln (Transaktion, phaseSeq).
+     Ist sie weg oder hängt 20 s, übernimmt der nächste (logik.js neuerLeiter).
+
+     Kein Chat: gespielt wird am Tisch, geredet wird laut. Tote sehen alle Rollen
+     (Geisterstunde), schreiben aber nichts.
+
+     Testmodus ?demo: ohne Datenbank, Demo-Raum mit Bots, Erzähler-Modus.
+     ========================================================================== -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Nachtclash</title>
+<meta name="theme-color" content="#060A1A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%BA%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800;900&display=swap">
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+/* ==========================================================================
+   Nur Nachtclash. Look: Dorf bei Nacht – Mond, Sterne, Nebel, Silhouette.
+   Tageszeit über body-Klassen zeit-nacht / zeit-abend / zeit-morgen / zeit-tag,
+   body.dunkel dimmt nachts alles ab (Handys leuchten am Tisch nicht hell).
+   ========================================================================== */
+:root{--mondlicht:#F4EFD8;--blut:#E0414F;--nachtfl:rgba(10,14,36,.82)}
+body{background:#050817}
+span.av{display:block;flex:none;overflow:hidden;border-radius:50%}
+#app{position:relative;z-index:2;max-width:620px}
+.top-l{display:flex;align-items:center;gap:10px;min-width:0}
+body.full .top{display:none}
+body.full #view{padding-top:calc(6px + env(safe-area-inset-top,0px))}
+
+/* ---------- Szene (Hintergrund) ---------- */
+#szene{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.himmel{position:absolute;inset:0;transition:opacity 2.6s ease}
+.h-nacht{background:linear-gradient(180deg,#02041A 0%,#0A1140 45%,#1A1E4E 78%,#2A2552 100%)}
+.h-abend{background:linear-gradient(180deg,#121846 0%,#45296B 45%,#B9506A 78%,#EE965A 100%);opacity:0}
+.h-morgen{background:linear-gradient(180deg,#26336C 0%,#8A5888 35%,#EE885C 66%,#FFD37A 100%);opacity:0}
+.h-tag{background:linear-gradient(180deg,#3B78C4 0%,#7DB3E6 55%,#CDE5F2 100%);opacity:0}
+body.zeit-abend .h-abend,body.zeit-morgen .h-morgen,body.zeit-tag .h-tag{opacity:1}
+.sterne{position:absolute;inset:0 0 30% 0;transition:opacity 2.6s;background-image:radial-gradient(1.4px 1.4px at 12% 18%,#fff,transparent),radial-gradient(1px 1px at 28% 42%,#fff,transparent),radial-gradient(1.6px 1.6px at 44% 12%,#fff,transparent),radial-gradient(1px 1px at 61% 33%,#fff,transparent),radial-gradient(1.3px 1.3px at 77% 8%,#fff,transparent),radial-gradient(1px 1px at 88% 40%,#fff,transparent),radial-gradient(1.2px 1.2px at 6% 55%,#fff,transparent),radial-gradient(1px 1px at 35% 62%,#fff,transparent),radial-gradient(1.5px 1.5px at 93% 22%,#fff,transparent),radial-gradient(1px 1px at 54% 52%,#fff,transparent);background-size:340px 300px;animation:funkeln 5s ease-in-out infinite alternate}
+.sterne.s2{background-size:210px 190px;opacity:.6;animation-duration:7s;animation-delay:-2s}
+@keyframes funkeln{from{opacity:.45}to{opacity:1}}
+body.zeit-tag .sterne,body.zeit-morgen .sterne{opacity:0!important;animation:none}
+.mond{position:absolute;top:8%;right:12%;width:clamp(64px,20vw,118px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle at 34% 34%,#FFFDF2,#EFE8C9 58%,#D6CBA2);box-shadow:0 0 50px 12px rgba(255,248,214,.32),0 0 140px 50px rgba(160,175,255,.16);transition:transform 3s cubic-bezier(.5,0,.3,1),opacity 2.6s}
+.mond::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 62% 40%,rgba(150,140,110,.35) 0 9%,transparent 10%),radial-gradient(circle at 40% 66%,rgba(150,140,110,.3) 0 7%,transparent 8%),radial-gradient(circle at 70% 70%,rgba(150,140,110,.25) 0 5%,transparent 6%)}
+body.zeit-tag .mond,body.zeit-morgen .mond{transform:translateY(70vh);opacity:0}
+body.zeit-abend .mond{transform:translateY(8vh);opacity:.75}
+.sonne{position:absolute;left:14%;top:30%;width:clamp(70px,22vw,130px);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#FFF6C8,#FFC94A 60%,#FF9E2C);box-shadow:0 0 80px 30px rgba(255,190,80,.45);transform:translateY(75vh);opacity:0;transition:transform 3.4s cubic-bezier(.3,.6,.3,1),opacity 2.6s}
+body.zeit-morgen .sonne{transform:translateY(22vh);opacity:1}
+body.zeit-tag .sonne{transform:translateY(-12vh);opacity:1}
+.nebel{position:absolute;left:-60%;width:220%;height:26%;bottom:6%;background:radial-gradient(ellipse 30% 40% at 25% 60%,rgba(200,210,255,.16),transparent 70%),radial-gradient(ellipse 25% 35% at 70% 50%,rgba(200,210,255,.13),transparent 70%);filter:blur(6px);animation:nebel 46s linear infinite alternate;transition:opacity 2.6s}
+.nebel.n2{bottom:14%;animation-duration:70s;animation-direction:alternate-reverse;opacity:.7}
+@keyframes nebel{to{transform:translateX(28%)}}
+body.zeit-tag .nebel{opacity:0}
+.dorf{position:absolute;left:0;right:0;bottom:0;width:100%;height:clamp(120px,28vh,240px)}
+.dorf .h2{fill:#0C1030;transition:fill 2.6s}.dorf .h1{fill:#070A1E;transition:fill 2.6s}.dorf .bau{fill:#05081A;transition:fill 2.6s}
+body.zeit-tag .dorf .h2{fill:#4F7A55}body.zeit-tag .dorf .h1{fill:#3A5E3F}body.zeit-tag .dorf .bau{fill:#2D3446}
+body.zeit-morgen .dorf .h2{fill:#4A3550}body.zeit-morgen .dorf .h1{fill:#2F2238}body.zeit-morgen .dorf .bau{fill:#221829}
+body.zeit-abend .dorf .h2{fill:#2C1E3E}body.zeit-abend .dorf .h1{fill:#1B1229}body.zeit-abend .dorf .bau{fill:#130C1E}
+.dorf .fe{fill:#FFC85A;transition:opacity 2s;filter:drop-shadow(0 0 2px #FFB040)}
+.dorf .fe.f2{animation:flackern 4s steps(1) infinite}
+@keyframes flackern{0%,100%{opacity:1}47%{opacity:.4}50%{opacity:1}83%{opacity:.7}}
+body.zeit-tag .dorf .fe,body.zeit-morgen .dorf .fe.f2{opacity:0;animation:none}
+#schleier{position:fixed;inset:0;z-index:1;background:#000;opacity:0;pointer-events:none;transition:opacity 1.6s}
+body.dunkel #schleier{opacity:.55}
+
+/* ---------- Kopf im Spiel ---------- */
+.skopf{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.ibtn{flex:none;width:48px;height:48px;border-radius:13px;background:var(--nachtfl);border:2px solid var(--line);display:grid;place-items:center;font-size:21px;position:relative;color:var(--ink)}
+.phase{flex:1;min-width:0;line-height:1.1}
+.phase b{display:block;font-family:var(--font-display);font-weight:400;font-size:21px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 2px 0 rgba(0,0,0,.4)}
+.phase small{font-size:12px;font-weight:800;color:var(--muted)}
+.zeit{flex:none;position:relative;width:48px;height:48px}
+.zeit svg{width:48px;height:48px;transform:rotate(-90deg)}
+.zeit circle{fill:none;stroke-width:5}.zeit .bg{stroke:rgba(255,255,255,.12)}.zeit .fg{stroke:var(--mondlicht);stroke-linecap:round;transition:stroke-dashoffset .5s linear}
+.zeit.knapp .fg{stroke:var(--blut)}
+.zeit b{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--font-display);font-size:15px;font-variant-numeric:tabular-nums}
+
+/* ---------- Panels ---------- */
+.pan{background:var(--nachtfl);border:1.5px solid rgba(160,175,255,.18);border-radius:22px;padding:14px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.pan+.pan{margin-top:10px}
+.pan h2{font-family:var(--font-display);font-weight:400;font-size:27px;margin:0 0 4px;text-align:center;line-height:1.1}
+.pan .frage{text-align:center;color:var(--muted);font-weight:800;margin:0 0 14px;font-size:16px;line-height:1.35}
+.hinw{font-size:13px;color:var(--muted);font-weight:800;text-align:center;margin-top:8px;line-height:1.4}
+.gross{font-family:var(--font-display);font-size:clamp(28px,8vw,42px);text-align:center;line-height:1.05;margin:6px 0;text-shadow:0 3px 0 rgba(0,0,0,.4)}
+body.dunkel .pan{background:rgba(5,7,20,.9);border-color:rgba(120,130,190,.14)}
+body.dunkel .pan h2{color:#C9C3E8}
+
+/* ---------- Ziele (Spieler zum Antippen) ---------- */
+.ziele{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+.zb{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px 10px;border-radius:18px;background:rgba(255,255,255,.06);border:2.5px solid transparent;min-height:108px;min-width:0;justify-content:center}
+.zb .av{width:60px;height:60px;border:2px solid rgba(255,255,255,.15)}
+.zb .nm{font-size:14.5px;font-weight:900;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.zb.on{border-color:var(--mondlicht);background:rgba(244,239,216,.13);box-shadow:0 0 18px -4px rgba(244,239,216,.6)}
+.zb:disabled{opacity:.35}
+.zb .pf{position:absolute;top:5px;right:7px;font-size:14px;font-weight:900;color:var(--blut)}
+.zb .zz{position:absolute;top:4px;left:6px;font-size:13px}
+.ok-btn{margin-top:12px}
+.erledigt{text-align:center;padding:10px 4px}
+.erledigt .em{font-size:42px}
+.rudel{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:-4px 0 10px}
+.rudel span{font-size:14px;font-weight:900;padding:6px 12px;border-radius:99px;background:rgba(224,65,79,.18);color:#FFB3BA}
+.traeume{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.traeume .zb{font-size:38px;min-height:96px}
+.trank{display:flex;align-items:center;gap:12px;padding:12px 14px;min-height:68px;font-size:16px;border-radius:18px;background:rgba(255,255,255,.05);border:2px solid transparent;width:100%;text-align:left;font-weight:900;margin-bottom:8px}
+.trank.on{border-color:var(--mint);background:rgba(61,220,151,.12)}
+.trank .em{font-size:34px}
+.trank:disabled{opacity:.4}
+
+/* ---------- Rollenkarte ---------- */
+.rk{position:relative;width:min(100%,290px);aspect-ratio:5/7;margin:0 auto;border-radius:22px;overflow:hidden;color:#fff;background:linear-gradient(160deg,var(--k1),var(--k2));box-shadow:inset 0 0 0 2px rgba(255,255,255,.12),0 14px 30px rgba(0,0,0,.55),0 0 34px -6px var(--ka);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:20px 18px;text-align:center;isolation:isolate}
+.rk::before{content:var(--muster);position:absolute;inset:-30%;font-size:26px;line-height:1.7;letter-spacing:.35em;color:var(--ka);opacity:.13;transform:rotate(-16deg);z-index:-1;word-break:break-all;white-space:normal}
+.rk::after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(70% 45% at 50% 32%,color-mix(in srgb,var(--ka) 30%,transparent),transparent 70%)}
+.rk .rahmen{position:absolute;inset:9px;border:2px solid color-mix(in srgb,var(--ka) 45%,transparent);border-radius:15px;pointer-events:none}
+.rk .em{font-size:clamp(64px,22vw,88px);line-height:1;filter:drop-shadow(0 0 18px var(--ka))}
+.rk .rn{font-family:var(--font-display);font-size:30px;text-shadow:0 3px 0 rgba(0,0,0,.45);line-height:1}
+.rk .rt{font-size:13px;line-height:1.4;font-weight:800;opacity:.92}
+.rk .rz{font-size:11.5px;font-weight:900;color:var(--ka);text-transform:uppercase;letter-spacing:.05em}
+.rk .team{position:absolute;top:14px;left:50%;transform:translateX(-50%);font-size:11px;font-weight:900;padding:3px 10px;border-radius:99px;background:rgba(0,0,0,.35);white-space:nowrap}
+.rk .xtra{font-size:12.5px;font-weight:900;background:rgba(0,0,0,.3);border-radius:12px;padding:6px 10px;margin-top:2px}
+.rk.klein{width:100%;aspect-ratio:auto;min-height:120px;padding:12px 8px;border-radius:16px;gap:2px}
+.rk.klein .em{font-size:38px}.rk.klein .rn{font-size:16px}.rk.klein .team{position:static;transform:none;font-size:9.5px;padding:2px 7px}
+.rk.klein .rahmen{inset:5px;border-radius:11px}.rk.klein::before{font-size:16px}
+.rk.mini{width:30px;height:30px;aspect-ratio:1;padding:0;border-radius:9px;font-size:17px;display:grid;place-items:center;box-shadow:none}
+.rk.mini::before,.rk.mini::after{display:none}
+.halte{position:relative;width:min(100%,290px);aspect-ratio:5/7;margin:0 auto;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;perspective:900px;cursor:pointer}
+.halte>div{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;transition:transform .35s cubic-bezier(.3,1.3,.5,1)}
+.halte .vorne{transform:rotateY(180deg)}
+.halte.offen .vorne{transform:rotateY(0)}
+.halte.offen .rueck{transform:rotateY(-180deg)}
+.halte .vorne .rk{width:100%;height:100%}
+.rueck{border-radius:22px;background:radial-gradient(circle at 50% 38%,#2A2F6A,#0B0E2A 70%);border:2px solid rgba(244,239,216,.25);box-shadow:0 14px 30px rgba(0,0,0,.55),inset 0 0 0 9px rgba(0,0,0,.25);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:16px;color:var(--mondlicht)}
+.rueck .mondsym{font-size:74px;filter:drop-shadow(0 0 20px rgba(244,239,216,.5));animation:schweben 3s ease-in-out infinite}
+.rueck b{font-family:var(--font-display);font-weight:400;font-size:22px}
+.rueck small{font-size:12.5px;font-weight:800;color:var(--muted)}
+@keyframes schweben{50%{transform:translateY(-6px)}}
+.halte.klein,.halte.klein .rk{width:min(100%,220px)}
+/* Notizen (Seherin-Blicke, Nachtwächter-Runden): ebenfalls nur beim Gedrückthalten lesbar. */
+.halte.notiz{aspect-ratio:auto;width:min(100%,320px)}
+.notizblatt{height:100%;border-radius:22px;padding:16px 16px 14px;background:linear-gradient(170deg,#2B2440,#15112A);border:2px solid rgba(244,239,216,.3);box-shadow:0 14px 30px rgba(0,0,0,.5);display:flex;flex-direction:column;gap:8px;text-align:left;overflow:hidden}
+.notizblatt b{font-family:var(--font-display);font-weight:400;font-size:20px;color:var(--mondlicht);text-align:center}
+.notizblatt div{font-size:15px;font-weight:900;line-height:1.35;padding:7px 10px;border-radius:12px;background:rgba(0,0,0,.28)}
+.vision{margin-top:12px}
+.vision .lbl2{display:block;text-align:center;font-size:13px;font-weight:900;color:var(--mondlicht);margin-bottom:6px;letter-spacing:.02em}
+
+/* ---------- Spielerleiste ---------- */
+.leiste{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:14px 2px 6px}
+.leiste::-webkit-scrollbar{display:none}
+.sp{flex:none;position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;width:66px}
+.sp .av{width:52px;height:52px;border:2px solid rgba(255,255,255,.2)}
+.sp .nm{font-size:12px;font-weight:900;max-width:66px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp.tot .av{filter:grayscale(1) brightness(.6)}.sp.tot .nm{opacity:.55;text-decoration:line-through}
+.sp.ich .nm{color:var(--gold)}
+.sp .mk{position:absolute;top:-6px;right:2px;font-size:16px}
+.sp .rl{position:absolute;top:32px;left:0;font-size:17px;filter:drop-shadow(0 1px 2px #000)}
+.sp .st{position:absolute;top:-6px;left:0;min-width:20px;height:20px;border-radius:10px;background:var(--blut);color:#fff;font-size:11px;font-weight:900;display:grid;place-items:center;padding:0 5px}
+.crow{display:flex;gap:8px;align-items:center;margin-top:8px}.crow .inp{flex:1;min-width:0;font-size:16px;min-height:44px;padding:9px 12px}
+.sendb{flex:none;width:44px;height:44px;border-radius:13px;background:var(--gold);color:#2A1700;font-size:18px;box-shadow:0 3px 0 var(--gold-deep);display:grid;place-items:center}
+
+/* ---------- Morgen, Urteil, Abstimmung ---------- */
+.bericht{text-align:center}
+.glocke{font-size:44px;display:inline-block;transform-origin:50% 10%;animation:laeuten 1.2s ease-in-out 3}
+@keyframes laeuten{25%{transform:rotate(18deg)}75%{transform:rotate(-18deg)}}
+.tote{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:12px 0}
+.totk{position:relative;width:120px;display:flex;flex-direction:column;align-items:center;gap:6px;animation:totIn .7s cubic-bezier(.2,1.3,.4,1) both;animation-delay:calc(var(--i)*1.1s + .5s)}
+.totk .av{width:84px;height:84px;border:4px solid #fff;animation:vergrauen 1.4s ease forwards;animation-delay:calc(var(--i)*1.1s + 1.1s)}
+.totk b{font-weight:900;font-size:15px}
+.totk .stempel{position:absolute;top:30px;left:50%;transform:translateX(-50%) rotate(-14deg) scale(2.4);opacity:0;font-family:var(--font-display);font-size:16px;letter-spacing:.06em;color:var(--blut);border:3px solid var(--blut);border-radius:8px;padding:1px 7px;background:rgba(10,5,10,.75);animation:stempel .45s cubic-bezier(.3,1.6,.5,1) forwards;animation-delay:calc(var(--i)*1.1s + 1.5s)}
+.totk .rlb{font-size:12px;font-weight:900;padding:3px 9px;border-radius:99px;background:rgba(255,255,255,.1)}
+@keyframes totIn{from{transform:translateY(-40px) scale(.6);opacity:0}}
+@keyframes vergrauen{to{filter:grayscale(1) brightness(.65);border-color:#666}}
+@keyframes stempel{to{transform:translateX(-50%) rotate(-14deg) scale(1);opacity:1}}
+.keiner{font-size:20px;font-weight:900;margin:14px 0;animation:totIn .6s both .4s}
+.verdacht{display:grid;gap:5px;margin-top:10px;text-align:left}
+.vz{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:900}
+.vz .bar{flex:1;height:10px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
+.vz .bar i{display:block;height:100%;background:linear-gradient(90deg,#9B6BFF,#FF6B8A);border-radius:6px}
+.wahl{display:grid;gap:10px}
+.wr{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:18px;background:rgba(255,255,255,.06);border:2.5px solid transparent;width:100%;text-align:left;min-height:70px}
+.wr.on{border-color:var(--gold);background:rgba(255,197,61,.1)}
+.wr .av{width:50px;height:50px}
+.wr .mid{flex:1;min-width:0}
+.wr .t1{font-weight:900;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wr .wer{display:flex;gap:2px;margin-top:3px;flex-wrap:wrap}
+.wr .wer .av{width:22px;height:22px;border:0}
+.wr .n{flex:none;font-family:var(--font-display);font-size:28px;color:var(--gold);min-width:28px;text-align:center}
+.wr:disabled{opacity:.6}
+.urteil{text-align:center}
+.urteil .av{width:110px;height:110px;margin:8px auto;border:5px solid #fff;animation:urteilAv 1.6s cubic-bezier(.4,0,.3,1) forwards .6s}
+.urteil.trottel .av{animation:wackeln .5s ease-in-out 4 .6s;border-color:var(--gold)}
+@keyframes urteilAv{to{transform:translateY(16px) rotate(-10deg);filter:grayscale(1) brightness(.6)}}
+@keyframes wackeln{25%{transform:rotate(-10deg)}75%{transform:rotate(10deg)}}
+.hammer{font-size:48px;display:inline-block;transform-origin:80% 80%;animation:hammer .5s ease-in 2 .1s}
+@keyframes hammer{50%{transform:rotate(-40deg)}}
+.zl{display:grid;gap:10px;text-align:left;margin-top:8px}
+.zl .ab{border-left:3px solid var(--line);padding-left:12px}
+.zl .ab.n{border-color:#6B6FD8}.zl .ab.t{border-color:var(--gold)}
+.zl h4{margin:0 0 4px;font-family:var(--font-display);font-weight:400;font-size:17px}
+.zl .ev{font-size:13.5px;font-weight:800;line-height:1.45;color:#DCD8F0}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:8px}
+.rg{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;background:rgba(255,255,255,.05);border-radius:14px;padding:8px 4px;min-width:0;border:2px solid transparent}
+.rg.sieger{border-color:var(--gold)}
+.rg .av{width:42px;height:42px}.rg.tot .av{filter:grayscale(1) brightness(.7)}
+.rg .nm{font-size:12px;font-weight:900;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg .rr{font-size:11.5px;font-weight:900;color:var(--muted);text-align:center}
+.rg .mk{position:absolute;top:4px;right:6px;font-size:13px}
+
+/* ---------- Menü & Warteraum ---------- */
+.hero{text-align:center;padding-top:4px}
+.unter{font-weight:800;color:var(--muted);margin-top:6px}
+.modes{display:grid;gap:12px;margin-top:16px}
+.mode{position:relative;border-radius:22px;padding:14px 16px;text-align:left;display:flex;align-items:center;gap:14px;width:100%;color:#fff;background:linear-gradient(150deg,var(--g1),var(--g2));box-shadow:0 6px 0 var(--sh);overflow:hidden}
+.mode::before{content:"";position:absolute;width:150px;height:150px;border-radius:50%;right:-50px;top:-70px;background:rgba(255,255,255,.1)}
+.mode:active{transform:translateY(5px);box-shadow:0 1px 0 var(--sh)}
+.mode:disabled{filter:grayscale(.7);opacity:.6}
+.mode .big{font-size:36px;flex:none}
+.mode h3{font-family:var(--font-display);font-weight:400;font-size:22px;margin:0;line-height:1.05}
+.mode p{margin:3px 0 0;font-size:12.5px;font-weight:800;opacity:.92;line-height:1.3}
+.codeform{display:flex;gap:8px;margin-top:12px}
+.codeform .inp{flex:1;text-transform:uppercase;letter-spacing:.3em;font-family:var(--font-display);font-size:22px;text-align:center;min-width:0}
+.raum{max-width:560px;margin:0 auto}
+.codebox{text-align:center;margin:8px 0 4px}
+.codebox small{display:block;font-size:12px;font-weight:900;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.codebox b{font-family:var(--font-display);font-weight:400;font-size:52px;letter-spacing:.18em;color:var(--mondlicht);text-shadow:0 0 24px rgba(244,239,216,.35)}
+.pgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:8px}
+.pslot{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;position:relative}
+.pslot .av{width:100%;max-width:58px;aspect-ratio:1;border:3px solid var(--surface-2)}
+.pslot.leer .av{border-style:dashed;display:grid;place-items:center;color:var(--muted);font-size:20px;background:var(--bg2)}
+.pslot .nm{font-size:12px;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pslot .kr{position:absolute;top:-8px;right:2px;font-size:15px}
+.tag{font-size:11.5px;font-weight:900;padding:4px 9px;border-radius:99px;background:var(--surface-2);white-space:nowrap}
+.tag.go{background:var(--gold);color:#2A1700}
+.rollen{display:grid;gap:6px}
+.rz{display:flex;align-items:center;gap:10px;background:var(--nachtfl);border-radius:14px;padding:6px 8px;border:1.5px solid rgba(160,175,255,.14)}
+.rz .rk.mini{flex:none}
+.rz .mid{flex:1;min-width:0}
+.rz .t1{font-weight:900;font-size:14.5px}.rz .t2{font-size:11.5px;color:var(--muted);font-weight:800;line-height:1.3}
+.rz .zahl{display:flex;align-items:center;gap:4px}
+.rz .zahl b{min-width:24px;text-align:center;font-family:var(--font-display);font-size:20px;font-weight:400}
+.rz .zahl button{width:36px;height:36px;border-radius:11px;background:var(--surface-2);font-size:18px;font-weight:900}
+.rz .zahl button:disabled{opacity:.3}
+.rz.null{opacity:.55}
+.fehler{color:#FF9AA5;font-weight:900;font-size:13px;margin-top:6px}
+.optrow{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--nachtfl);border-radius:14px;padding:10px 12px;margin-top:8px;font-weight:900;width:100%;text-align:left}
+.optrow small{display:block;font-size:11.5px;color:var(--muted);font-weight:800}
+.acts{display:grid;gap:10px;margin-top:16px}
+.res{text-align:center;max-width:560px;margin:0 auto;padding-top:6px}
+.res h1{font-family:var(--font-display);font-weight:400;font-size:clamp(30px,9vw,44px);margin:6px 0 4px;color:var(--gold);text-shadow:0 4px 0 #6E4600}
+.res .bigem{font-size:68px;line-height:1;animation:cardIn .7s cubic-bezier(.2,1.4,.4,1)}
+.namen{display:grid;gap:6px;margin-top:8px}
+.namen .row{padding:6px 10px}
+.timer{font-family:var(--font-display);font-size:64px;text-align:center;font-variant-numeric:tabular-nums;line-height:1;margin:6px 0}
+.timer.knapp{color:var(--blut)}
+.mehr{font-size:13px;font-weight:800;color:var(--muted);text-align:center}
+@media (min-width:700px){.ziele{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}}
+@media (orientation:landscape) and (max-height:560px){.rk,.halte{width:min(100%,200px)}.dorf{height:90px}.mond{width:54px}}
+@media (prefers-reduced-motion:reduce){.nebel,.sterne,.dorf .fe.f2{animation:none!important}}
+</style>
+</head>
+<body class="zeit-nacht">
+<div id="szene" aria-hidden="true"></div>
+<div id="schleier" aria-hidden="true"></div>
+<div id="app">
+  <header class="top" id="top"></header>
+  <main id="view"></main>
+</div>
+<div id="fx" aria-hidden="true"></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="ovl-root"></div>
+
+<script src="../shared/core.js"></script>
+<script src="../shared/firebase.js"></script>
+<script src="../shared/games.js"></script>
+<script src="inhalte.js"></script>
+<script src="logik.js"></script>
+<script src="demo-db.js"></script>
+<script>
+/* ==========================================================================
+   SPIELLOGIK
+   1. Einstellungen   2. Statistik   3. Ton, Sprache, Atmo, Wachhalten
+   4. Szene           5. Raum        6. Spielleitung   7. Eingaben
+   8. Tote            9. Demo-Bots   10. Erzähler-Modus
+   11. Ansichten      12. Aktionen   13. Start
+   ========================================================================== */
+const I=NACHT_INHALTE,L=NACHT_LOGIK;
+const GAME_ID='nachtclash';
+const DEMO=new URLSearchParams(location.search).has('demo');
+const KEY=k=>(DEMO?'nc_demo_':'nc_')+k;
+const PROFILE_KEY=DEMO?'hub_demo_profile':'ka_profile';
+const PFAD=`partien/${GAME_ID}/liste`;
+const STAND_PFAD=`spielstand/${GAME_ID}/spieler`;
+const MAX_SPIELER=L.MAX_SPIELER,MIN_SPIELER=L.MIN_SPIELER;
+/* Zeiten in ms. Nacht- und Diskussionszeit stellt der Gastgeber ein (einst). */
+const ZEIT={verteilen:75000,hexe:25000,morgen:9000,proTotem:2500,jaeger:35000,jaegerZeigen:6000,abstimmung:60000,stichwahl:45000,urteil:8000,gnade:1500,nachtMin:6000};
+const LEITER_FRIST=20000;      // so lange darf eine Phase überfällig sein, bevor jemand die Leitung übernimmt
+const TAKT_MS=700;
+/* Muster auf den Rollenkarten (inhalte.js ROLLEN.muster → Zeichen). */
+const MUSTER={krallen:'⟋ ',sterne:'✦ · ',kessel:'○ ° ',kimme:'⊕ ',herzen:'♥ ',schild:'⬢ ',narr:'✱ ',wolke:'☁ ',laterne:'✺ ',dorf:'⌂ '};
+const ROLLE_VON_SCHRITT={amor:'amor',beschuetzer:'beschuetzer',schlafwandler:'schlafwandler',seherin:'seherin',nachtwaechter:'nachtwaechter',woelfe:'werwolf',hexe:'hexe'};
+const SCHRITT_NAME={amor:'Amor',beschuetzer:'Beschützer',schlafwandler:'Schlafwandler',seherin:'Seherin',nachtwaechter:'Nachtwächter',woelfe:'Werwölfe',hexe:'Hexe'};
+
+const Z={online:false,fs:null,uid:null,me:null,stand:null,profiles:{},onlineIds:new Set(),view:{name:'loading'},
+ R:null,ref:null,unsub:[],geheim:{},meineAkt:{},
+ akt:{},spiel:null,leiterAbo:null,busy:false,fertigSeit:{},wolfSpiegel:'',seherGemeldet:'',auswahl:{},aendern:{},
+ myGames:{},invites:{},tick:null,scrollKey:'',haelt:false,renderWartet:false,letztesErg:null,erz:null,wachSoll:false,ergebnisFuer:null};
+const DB=()=>Z.fs;
+const FV=()=>DEMO?Z.fs.FieldValue:firebase.firestore.FieldValue;
+const neuId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+/* ---------- 2. Statistik ---------- */
+const myName=()=>(Z.me&&Z.me.name)||'Du';
+const myAvatar=()=>(Z.me&&Z.me.avatar)||DEFAULT_AV;
+const muenzenGesamt=()=>((Z.me&&Z.me.muenzen)||0)+((Z.stand&&Z.stand.muenzen)||0);
+async function ladeStand(){
+ Z.stand={...L.neuStand(),...LS.get(KEY('stand'),{})};
+ if(!Z.online||DEMO)return;
+ try{const s=await DB().doc(`${STAND_PFAD}/${Z.uid}`).get();if(s.exists){Z.stand={...L.neuStand(),...s.data()};LS.set(KEY('stand'),Z.stand)}}catch(e){console.warn(e)}
+}
+async function speichereStand(){LS.set(KEY('stand'),Z.stand);if(!Z.online||DEMO)return;try{await DB().doc(`${STAND_PFAD}/${Z.uid}`).set(Z.stand,{merge:true})}catch(e){console.warn(e)}}
+/* Partie genau einmal verbuchen (logik.js verbuchen, gezaehlt = letzte 50). */
+function verbuche(R){if(!Z.stand)return null;const v=L.verbuchen(Z.stand,R,Z.uid);if(!v)return null;Z.stand=v.stand;speichereStand();return v.erg}
+
+/* ---------- 3. Ton, Sprache, Atmo, Wachhalten ----------
+   Ton (nc_ton): alle Geräusche. Sprache (nc_stimme): Sprachansage.
+   Ansage und Atmo (Wind, Wolfsheulen, Kirchenglocke) NUR am Handy der
+   Spielleitung (live) bzw. am Erzähler-Handy – sonst hallt es zehnfach. */
+const tonAn=()=>LS.get(KEY('ton'),true),stimmeAn=()=>LS.get(KEY('stimme'),true);
+let AC=null;
+function ac(){if(!tonAn())return null;try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();return AC}catch(e){return null}}
+function rauschen(a,sek){const n=Math.round(a.sampleRate*sek);const b=a.createBuffer(1,n,a.sampleRate);const d=b.getChannelData(0);let l=0;for(let i=0;i<n;i++){l=(l+.02*(Math.random()*2-1))/1.02;d[i]=l*3.5}return b}
+const Atmo={
+ w:null,
+ /* Wind: braunes Rauschen durch einen langsam wandernden Bandpass. */
+ wind(){const a=ac();if(!a||this.w)return;try{
+  const src=a.createBufferSource();src.buffer=rauschen(a,4);src.loop=true;const f=a.createBiquadFilter();f.type='bandpass';f.frequency.value=480;f.Q.value=.8;
+  const l1=a.createOscillator();l1.frequency.value=.13;const g1=a.createGain();g1.gain.value=300;l1.connect(g1).connect(f.frequency);
+  const g=a.createGain();g.gain.setValueAtTime(.0001,a.currentTime);g.gain.exponentialRampToValueAtTime(.2,a.currentTime+3);
+  const l2=a.createOscillator();l2.frequency.value=.07;const g2=a.createGain();g2.gain.value=.07;l2.connect(g2).connect(g.gain);
+  src.connect(f).connect(g).connect(a.destination);src.start();l1.start();l2.start();this.w={src,g,l1,l2}}catch(e){}},
+ windAus(){const w=this.w;if(!w||!AC)return;this.w=null;try{const t=AC.currentTime;w.g.gain.cancelScheduledValues(t);w.g.gain.setValueAtTime(Math.max(.0001,w.g.gain.value),t);w.g.gain.exponentialRampToValueAtTime(.0001,t+2);setTimeout(()=>{try{w.src.stop();w.l1.stop();w.l2.stop()}catch(e){}},2300)}catch(e){}},
+ /* Wolfsheulen: Sägezahn + Sinus, Tonhöhe hoch-halten-runter, Vibrato, Formantfilter, Hall. */
+ heulen(verz,hoehe){const a=ac();if(!a)return;try{const t=a.currentTime+(verz||0),d=2.9,f0=290*(hoehe||1);
+  const o=a.createOscillator();o.type='sawtooth';const o2=a.createOscillator();o2.type='sine';
+  for(const x of[o,o2]){x.frequency.setValueAtTime(f0,t);x.frequency.exponentialRampToValueAtTime(f0*1.9,t+.6);x.frequency.setValueAtTime(f0*1.9,t+1.7);x.frequency.exponentialRampToValueAtTime(f0*1.2,t+d)}
+  const vib=a.createOscillator();vib.frequency.value=5.5;const vg=a.createGain();vg.gain.value=7;vib.connect(vg);vg.connect(o.frequency);vg.connect(o2.frequency);
+  const bp=a.createBiquadFilter();bp.type='bandpass';bp.frequency.value=900;bp.Q.value=2.5;const lp=a.createBiquadFilter();lp.type='lowpass';lp.frequency.value=2200;
+  const g=a.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.15,t+.4);g.gain.setValueAtTime(.15,t+d-.9);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+  const g2=a.createGain();g2.gain.value=.6;o.connect(bp).connect(lp);o2.connect(g2).connect(lp);lp.connect(g).connect(a.destination);
+  const del=a.createDelay();del.delayTime.value=.24;const fb=a.createGain();fb.gain.value=.33;g.connect(del);del.connect(fb).connect(del);del.connect(a.destination);
+  for(const x of[o,o2,vib]){x.start(t);x.stop(t+d+.1)}}catch(e){}},
+ /* Kirchenglocke: unharmonische Teiltöne mit langem Ausklang. */
+ glocke(schlaege){const a=ac();if(!a)return;try{const basis=196,teile=[[.5,.5,4],[1,1,3.2],[1.19,.55,2.4],[1.5,.4,2],[2,.35,1.6],[2.52,.22,1.2],[3,.15,1],[4.07,.1,.7]];
+  for(let s=0;s<(schlaege||3);s++){const t=a.currentTime+s*1.7;for(const [r,v,du] of teile){const o=a.createOscillator();o.type='sine';o.frequency.value=basis*r*(1+(Math.random()-.5)*.004);const g=a.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.17*v,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+du*1.4);o.connect(g).connect(a.destination);o.start(t);o.stop(t+du*1.4+.05)}}}catch(e){}},
+ /* Kurze Signale für alle Geräte. */
+ ton(art){const a=ac();if(!a)return;try{const t0=a.currentTime;
+  const ton1=(f,d,typ,laut,st)=>{const o=a.createOscillator(),g=a.createGain();o.type=typ||'sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t0+(st||0));g.gain.exponentialRampToValueAtTime(laut||.15,t0+(st||0)+.01);g.gain.exponentialRampToValueAtTime(.0001,t0+(st||0)+d);o.connect(g).connect(a.destination);o.start(t0+(st||0));o.stop(t0+(st||0)+d+.05)};
+  if(art==='wahl')ton1(660,.07,'triangle',.1);
+  else if(art==='ok')[523,784].forEach((f,i)=>ton1(f,.12,'triangle',.12,i*.08));
+  else if(art==='dran')[440,660,880].forEach((f,i)=>ton1(f,.14,'sine',.15,i*.11));
+  else if(art==='tod'){ton1(110,.6,'sine',.3);ton1(82,.8,'triangle',.18,.05)}
+  else if(art==='trommel')[0,.18,.36].forEach(s=>{ton1(95,.18,'sine',.3,s);ton1(160,.08,'triangle',.08,s)});
+  else if(art==='urteil'){ton1(70,.9,'sine',.35);ton1(140,.4,'square',.04)}
+  else if(art==='sieg')[523,659,784,1046].forEach((f,i)=>ton1(f,.22,'triangle',.15,i*.12));
+  else if(art==='verloren')[392,330,262].forEach((f,i)=>ton1(f,.3,'triangle',.13,i*.2));
+ }catch(e){}}
+};
+const Sprache={
+ stimme:null,
+ waehle(){try{const v=speechSynthesis.getVoices();this.stimme=v.find(x=>/^de[-_]DE/i.test(x.lang)&&/Google|Anna|Helena|Katja|Petra|Markus|Hedda/i.test(x.name))||v.find(x=>/^de/i.test(x.lang))||null}catch(e){}},
+ sprich(t){if(!t||!stimmeAn()||!('speechSynthesis' in window))return;try{if(!this.stimme)this.waehle();const u=new SpeechSynthesisUtterance(t);u.lang='de-DE';if(this.stimme)u.voice=this.stimme;u.rate=.93;u.pitch=.88;speechSynthesis.speak(u)}catch(e){}},
+ stopp(){try{speechSynthesis.cancel()}catch(e){}}
+};
+try{if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>Sprache.waehle()}catch(e){}
+/* iPhone: Ton und Sprache erst nach der ersten Berührung freischalten. */
+document.addEventListener('pointerdown',function frei(){ac();try{if('speechSynthesis' in window&&stimmeAn()){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}}catch(e){}document.removeEventListener('pointerdown',frei,true)},true);
+/* Bildschirm wach halten, solange eine Partie läuft. Fehler ignorieren. */
+let WL=null;
+async function wach(an){Z.wachSoll=an;try{if(an&&!WL&&navigator.wakeLock&&document.visibilityState==='visible'){WL=await navigator.wakeLock.request('screen');WL.addEventListener('release',()=>{WL=null})}else if(!an&&WL){const w=WL;WL=null;await w.release()}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Z.wachSoll)wach(true)});
+
+/* ---------- 4. Szene ----------
+   Dorf-Silhouette als SVG: Hügel, Häuser mit Fenstern, Kirche, Bäume.
+   Tageszeit: setzeZeit('nacht'|'abend'|'morgen'|'tag'), Nacht-Dimmer: setzeDunkel(bool). */
+function szeneBauen(){
+ const el=$('#szene');if(!el||el.firstChild)return;
+ const haus=(x,b,h,boden)=>{const y=boden-h;const f1=`<rect class="fe${x%3?' f2':''}" x="${x+b*.22}" y="${y+h*.35}" width="${b*.16}" height="${h*.22}" rx=".6"/>`,f2=h>14?`<rect class="fe" x="${x+b*.6}" y="${y+h*.35}" width="${b*.16}" height="${h*.22}" rx=".6"/>`:'';
+  return `<rect class="bau" x="${x}" y="${y}" width="${b}" height="${h+2}"/><polygon class="bau" points="${x-2},${y} ${x+b/2},${y-h*.6} ${x+b+2},${y}"/>${f1}${f2}`};
+ const baum=(x,y,s)=>`<polygon class="bau" points="${x},${y} ${x+s*.5},${y-s*1.6} ${x+s},${y}"/><polygon class="bau" points="${x+s*.1},${y-s*.7} ${x+s*.5},${y-s*2.1} ${x+s*.9},${y-s*.7}"/>`;
+ let s=`<svg class="dorf" viewBox="0 0 400 110" preserveAspectRatio="xMidYMax slice">`;
+ s+=`<path class="h2" d="M0 78 Q50 58 110 70 T230 64 T330 66 T400 60 V110 H0Z"/>`;
+ s+=baum(18,72,7)+baum(30,70,9)+baum(352,66,8)+baum(366,65,10)+baum(385,63,7)+baum(128,70,6);
+ s+=haus(46,22,15,90)+haus(74,28,19,92)+haus(108,20,13,91);
+ /* Kirche mit Turm und Glocke */
+ s+=`<rect class="bau" x="176" y="44" width="18" height="50"/><polygon class="bau" points="174,44 185,16 196,44"/><rect class="bau" x="184" y="9" width="2" height="9"/><rect class="bau" x="181" y="11.5" width="8" height="2"/><circle class="fe" cx="185" cy="54" r="3.2"/><rect class="bau" x="194" y="64" width="44" height="30"/><polygon class="bau" points="192,64 216,50 240,64"/><rect class="fe f2" x="204" y="72" width="5" height="9" rx="2"/><rect class="fe" x="222" y="72" width="5" height="9" rx="2"/>`;
+ s+=haus(250,26,18,93)+haus(282,20,14,92)+haus(306,30,21,94)+haus(342,22,15,93);
+ s+=`<path class="h1" d="M0 96 Q90 86 200 93 T400 90 V110 H0Z"/></svg>`;
+ el.innerHTML=`<div class="himmel h-nacht"></div><div class="himmel h-abend"></div><div class="himmel h-morgen"></div><div class="himmel h-tag"></div><div class="sterne"></div><div class="sterne s2"></div><div class="mond"></div><div class="sonne"></div><div class="nebel"></div><div class="nebel n2"></div>${s}`;
+}
+function setzeZeit(z){for(const k of['nacht','abend','morgen','tag'])document.body.classList.toggle('zeit-'+k,k===z)}
+function setzeDunkel(an){document.body.classList.toggle('dunkel',!!an)}
+
+/* ---------- 5. Raum ---------- */
+const aktive=R=>R.players.filter(p=>!(R.weg||[]).includes(p));
+const nameVon=(R,u)=>(((R&&R.info)||{})[u]||{}).name||'?';
+function holeProfil(){openOverlay(`<h3>Erst ein Charakter</h3><p>Leg im Hub deinen Charakter an, dann kannst du mit Freunden spielen. Der Erzähler-Modus geht auch ohne.</p><div class="acts"><a class="btn block" href="../">Zum Hub</a><button class="btn ghost block" data-a="closeOvl">Später</button></div>`)}
+function raumDaten(gaeste){
+ const id=neuId()+neuId();
+ return{id,host:Z.uid,leiter:Z.uid,leiterSeit:0,players:[Z.uid],info:{[Z.uid]:{name:myName(),avatar:myAvatar()}},invited:gaeste||[],status:'lobby',code:L.raumCode(),weg:[],
+  createdAt:Date.now(),updatedAt:Date.now(),winner:null,
+  einst:{rollen:L.vorschlag(MIN_SPIELER),auto:true,stichwahl:true,enthuellen:true,diskussion:180,nachtZeit:45},
+  phase:null,phaseBis:0,phaseLaenge:0,phaseSeq:0,runde:0,lebend:[],tote:[],stumm:[],bericht:null,stimmen:{},kandidaten:[],urteil:null,jaeger:null,jaegerOffen:[],bereit:[],
+  besetzung:null,aufgedeckt:null,gewinner:null,liebe:null,verlauf:null};
+}
+async function raumAnlegen(gaeste){
+ if(!Z.online){toast('Dafür brauchst du Internet – oder spiel den Erzähler-Modus.');return}
+ if(!(Z.me&&Z.me.name)){holeProfil();return}
+ const R=raumDaten(gaeste);
+ try{await DB().doc(`${PFAD}/${R.id}`).set(R)}catch(e){console.error(e);toast(e.code==='permission-denied'?'Die Datenbank ist für Nachtclash noch nicht freigeschaltet.':'Raum konnte nicht angelegt werden.');return}
+ oeffneRaum(R.id);
+ if(DEMO)demoBotsRein(R.id,(gaeste&&gaeste.length)?0:6);
+ return R.id;
+}
+async function beitreten(id,uid,info){
+ uid=uid||Z.uid;const fremd=uid!==Z.uid;
+ if(!Z.online){toast('Dafür brauchst du Internet.');return false}
+ if(!fremd&&!(Z.me&&Z.me.name)){holeProfil();return false}
+ const ref=DB().doc(`${PFAD}/${id}`);
+ try{await DB().runTransaction(async tx=>{const s=await tx.get(ref);if(!s.exists)throw new Error('weg');const d=s.data();
+  if(d.players.includes(uid))return;
+  if(d.status!=='lobby')throw new Error('laeuft');if(d.players.length>=MAX_SPIELER)throw new Error('voll');
+  tx.update(ref,{players:[...d.players,uid],[`info.${uid}`]:info||{name:myName(),avatar:myAvatar()},updatedAt:Date.now()})});
+  if(!fremd)oeffneRaum(id);return true;
+ }catch(e){if(!fremd){console.error(e);toast({weg:'Diesen Raum gibt es nicht mehr.',laeuft:'Die Partie läuft schon – beim nächsten Mal!',voll:'Das Dorf ist voll (16 Spieler).'}[e.message]||'Beitreten hat nicht geklappt.')}return false}
+}
+/* Beitreten am Tisch mit dem 4-Buchstaben-Code. */
+async function mitCode(code){
+ code=String(code||'').toUpperCase().replace(/[^A-Z]/g,'');if(code.length!==4){toast('Der Code hat 4 Buchstaben.');return}
+ if(!Z.online){toast('Dafür brauchst du Internet.');return}
+ try{const s=await DB().collection(PFAD).where('code','==',code).get();
+  const l=s.docs.map(d=>({...d.data(),id:d.id})).filter(r=>r.status==='lobby'||(r.status==='laeuft'&&r.players.includes(Z.uid))).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  if(!l.length){toast(`Kein offener Raum mit Code ${code}.`);return}
+  if(l[0].players.includes(Z.uid)){oeffneRaum(l[0].id);return}
+  beitreten(l[0].id);
+ }catch(e){console.warn(e);toast('Suchen hat nicht geklappt.')}
+}
+function oeffneRaum(id){
+ verlasseRaum(true);
+ Z.ref=DB().doc(`${PFAD}/${id}`);Z.R=null;Z.geheim={};Z.meineAkt={};Z.akt={};Z.spiel=null;
+ Z.auswahl={};Z.aendern={};Z.fertigSeit={};Z.wolfSpiegel='';Z.seherGemeldet='';Z.letztesErg=null;Z.ergebnisFuer=null;
+ go({name:'raum'});
+ Z.unsub.push(Z.ref.onSnapshot(s=>{if(!s.exists){toast('Der Raum wurde geschlossen.');verlasseRaum();return}const alt=Z.R;Z.R={...s.data(),id:s.id};nachRaumUpdate(alt)},e=>{console.error(e);toast('Verbindung zum Raum verloren.')}));
+ /* eigenes Geheimnis und eigene Eingaben (für Neuladen mitten im Spiel) */
+ Z.unsub.push(Z.ref.collection('geheim').doc(Z.uid).onSnapshot(s=>{const alt=Z.geheim;Z.geheim=s.exists?s.data():{};nachGeheim(alt)},()=>{}));
+ Z.unsub.push(Z.ref.collection('aktionen').doc(Z.uid).onSnapshot(s=>{Z.meineAkt=s.exists?s.data():{};if(Z.view.name==='spiel')zeichneSpiel()},()=>{}));
+ clearInterval(Z.tick);Z.tick=setInterval(takt,TAKT_MS);
+}
+function verlasseRaum(still){
+ Z.unsub.forEach(u=>{try{u()}catch(e){}});Z.unsub=[];leiterAbosStoppen();clearInterval(Z.tick);Z.ref=null;Z.R=null;
+ wach(false);Atmo.windAus();setzeDunkel(false);
+ if(!still){setzeZeit('nacht');go({name:'menu'})}
+}
+function nachRaumUpdate(alt){
+ const R=Z.R;
+ if(R.status==='abgebrochen'){toast('Der Raum wurde geschlossen.');verlasseRaum();return}
+ if(R.status==='lobby'){setzeZeit('abend');if(Z.view.name!=='raum')go({name:'raum'});else render();return}
+ const neu=!alt||alt.phase!==R.phase||(alt.phaseSeq||0)!==(R.phaseSeq||0)||alt.status!==R.status;
+ if(neu)phasenWechsel(alt,R);
+ if(R.status==='fertig'){if(Z.ergebnisFuer!==R.id||Z.view.name!=='ergebnis')zeigeErgebnis();return}
+ if(Z.view.name!=='spiel')go({name:'spiel'});else zeichneSpiel();
+}
+/* Effekte beim Phasenwechsel: Tageszeit, Dimmer, Wachhalten, Vibration, Töne, Ansage. */
+function phasenWechsel(alt,R){
+ const zeit={verteilen:'abend',nacht:'nacht',hexe:'nacht',morgen:'morgen',jaeger:R.jaeger&&R.jaeger.danach==='tag'?'morgen':'abend',tag:'tag',abstimmung:'tag',stichwahl:'tag',urteil:'abend'}[R.phase];
+ if(R.status==='fertig')setzeZeit(R.winner==='woelfe'?'nacht':'morgen');else setzeZeit(zeit||'nacht');
+ const nachts=R.status==='laeuft'&&(R.phase==='nacht'||R.phase==='hexe');
+ setzeDunkel(nachts);wach(R.status==='laeuft');
+ if(!nachts)Atmo.windAus();
+ if(!alt)return;   // beim Neuladen nichts abspielen
+ const sprecher=R.leiter===Z.uid,neuName=alt.phase!==R.phase;
+ if(R.status==='laeuft'){
+  if(neuName&&R.phase==='nacht'){vib([60,80,60]);if(sprecher){Atmo.wind();Atmo.heulen(2.2,1);Atmo.heulen(2.8,1.13)}}
+  if(neuName&&R.phase==='morgen'){vib(40);if(sprecher)Atmo.glocke(3);if(((R.bericht||{}).tote||[]).includes(Z.uid)){vib([220,100,220]);Atmo.ton('tod')}}
+  if(R.phase==='jaeger'&&R.jaeger&&R.jaeger.uid===Z.uid&&!R.jaeger.fertig){vib([100,60,100]);Atmo.ton('dran')}
+  if(neuName&&(R.phase==='abstimmung'||R.phase==='stichwahl'))Atmo.ton('trommel');
+  if(neuName&&R.phase==='urteil')Atmo.ton('urteil');
+ }
+ if(sprecher){const t=ansageFuer(R);if(t)Sprache.sprich(t)}
+}
+/* Text der Sprachansage zur aktuellen Phase (inhalte.js ANSAGEN). */
+function ansageFuer(R){
+ const n=u=>nameVon(R,u);
+ if(R.status==='fertig')return I.ansage({dorf:'siegDorf',woelfe:'siegWoelfe',liebe:'siegLiebe'}[R.winner]||'siegRemis');
+ switch(R.phase){
+  case'verteilen':return I.ansage('verteilen');
+  case'nacht':return I.ansage('nacht',{anzahl:R.runde});
+  case'hexe':return I.ansage('hexe');
+  case'morgen':{const t=(R.bericht||{}).tote||[];let s=I.ansage('morgen')+' ';
+   s+=!t.length?I.ansage('morgenKeiner'):t.length===1?I.ansage('morgenTot',{name:n(t[0])}):I.ansage('morgenTote',{namen:I.liste(t.map(n)),anzahl:t.length});
+   for(const u of t){const x=(R.tote||[]).find(y=>y.uid===u);if(x&&x.rolle)s+=` ${n(u)} war ${I.mitArtikel(x.rolle)}.`}
+   return s}
+  case'jaeger':{const j=R.jaeger||{};if(!j.fertig)return I.ansage('jaeger',{name:n(j.uid)});return j.ziel?I.ansage('jaegerSchuss',{name:n(j.ziel)}):I.ansage('jaegerDaneben')}
+  case'tag':return I.ansage('diskussion',{anzahl:Math.round((R.einst.diskussion||180)/60)});
+  case'abstimmung':return I.ansage('abstimmung');
+  case'stichwahl':return I.ansage('stichwahl',{namen:I.liste((R.kandidaten||[]).map(n))});
+  case'urteil':{const u=R.urteil||{};if(u.trottel)return I.ansage('trottel',{name:n(u.ziel)});
+   if(u.ziel)return I.ansage('urteil',{name:n(u.ziel)})+(u.rolle?' '+I.ansage('urteilRolle',{name:n(u.ziel),rolle:I.mitArtikel(u.rolle)}):'');return I.ansage('urteilNiemand')}
+ }
+ return'';
+}
+/* Neues im eigenen Geheimnis: verliebt, tot, Seherin-Blick … */
+function nachGeheim(alt){
+ const g=Z.geheim,R=Z.R;
+ if(R&&R.status==='laeuft'){
+  if(g.verliebt&&!alt.verliebt&&alt.rolle){toast(`💘 Amor hat dich mit ${nameVon(R,g.verliebt)} verkuppelt! Stirbt einer, stirbt der andere.`,{ms:7000});vib([80,60,80])}
+  if(g.tot&&!alt.tot&&alt.rolle)toast('👻 Du bist jetzt ein Geist. Du siehst alle Rollen – psst, nichts verraten!',{ms:6500});
+  if(((g.seher||[]).length>(alt.seher||[]).length||(g.waechter||[]).length>(alt.waechter||[]).length)&&alt.rolle){vib(30);Atmo.ton('ok')}
+ }
+ if(Z.view.name==='spiel')zeichneSpiel();
+}
+async function raumVerlassen(){
+ closeOverlay();const R=Z.R;if(!R){verlasseRaum();return}
+ try{
+  if(R.status==='lobby'){if(R.players.length===1)await Z.ref.update({status:'abgebrochen',updatedAt:Date.now()});
+   else{const host=R.host===Z.uid?R.players.find(p=>p!==Z.uid):R.host;await Z.ref.update({players:FV().arrayRemove(Z.uid),host,leiter:host,updatedAt:Date.now()})}}
+  else if(R.status==='laeuft')await Z.ref.update({weg:FV().arrayUnion(Z.uid),updatedAt:Date.now()});
+ }catch(e){console.warn(e)}
+ verlasseRaum();
+}
+async function starten(){
+ const R=Z.R;if(!R||R.host!==Z.uid||R.status!=='lobby')return;const sp=R.players.slice();const n=sp.length;
+ const rollen=R.einst.auto?L.vorschlag(n):R.einst.rollen;const f=L.pruefeRollen(rollen,n);if(f.length){toast(f[0]);return}
+ const map=L.verteilen(sp,rollen);const z=L.neuerZustand(sp,map);const rud=L.rudel(z);
+ const S={seq:1,zustand:z,nacht:{},verlauf:[],minBis:0,besetzung:rollen};
+ const b=DB().batch();const g=uid=>Z.ref.collection('geheim').doc(uid);
+ for(const p of sp)b.set(g(p),{rolle:map[p],rudel:map[p]==='werwolf'?rud:[],traenke:map[p]==='hexe'?z.traenke:null,start:Date.now()});
+ b.set(g('_spiel'),S);
+ b.update(Z.ref,{status:'laeuft',phase:'verteilen',phaseBis:Date.now()+ZEIT.verteilen,phaseLaenge:ZEIT.verteilen,phaseSeq:1,runde:1,leiter:Z.uid,leiterSeit:Date.now(),
+  lebend:sp,tote:[],stumm:[],bereit:[],stimmen:{},kandidaten:[],bericht:null,urteil:null,jaeger:null,jaegerOffen:[],besetzung:rollen,'einst.rollen':rollen,updatedAt:Date.now()});
+ try{await b.commit();Z.spiel=S}catch(e){console.error(e);toast('Starten hat nicht geklappt.')}
+}
+
+/* ---------- 6. Spielleitung ----------
+   Nur das Handy mit uid == R.leiter rechnet. Es liest alle aktionen/* und
+   geheim/_spiel, wertet aus und schreibt per Transaktion (schritt) das
+   öffentliche Ergebnis ins Raum-Dokument und Geheimes in geheim/{uid}.
+   Alle anderen Handys zeigen nur an. */
+function leiterAbosStarten(){
+ if(Z.leiterAbo||!Z.ref)return;const ref=Z.ref;
+ const u1=ref.collection('aktionen').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());Z.akt=m},e=>console.warn('aktionen',e));
+ const u2=ref.collection('geheim').doc('_spiel').onSnapshot(s=>{if(!s.exists)return;const d=s.data();if(!Z.spiel||(d.seq||0)>=(Z.spiel.seq||0))Z.spiel=d},e=>console.warn('spiel',e));
+ Z.leiterAbo=()=>{u1();u2()};
+}
+function leiterAbosStoppen(){if(Z.leiterAbo){Z.leiterAbo();Z.leiterAbo=null}Z.akt={};Z.spiel=null}
+async function takt(){
+ const R=Z.R;if(!R)return;zeichneZeit();if(DEMO)demoBots();
+ if(R.status!=='laeuft'){if(Z.leiterAbo)leiterAbosStoppen();return}
+ if(Z.busy)return;
+ if(L.neuerLeiter(R,Date.now(),LEITER_FRIST)===Z.uid){Z.busy=true;try{await uebernehmen(R)}catch(e){console.warn(e)}finally{Z.busy=false}return}
+ if(R.leiter!==Z.uid){if(Z.leiterAbo)leiterAbosStoppen();return}
+ leiterAbosStarten();if(!Z.spiel)return;
+ Z.busy=true;try{await leiten(R)}catch(e){console.warn('Leitung',e)}finally{Z.busy=false}
+}
+/* Spielleitung übernehmen (alte ist weg oder hängt). Alles Nötige liegt in geheim/_spiel + aktionen. */
+async function uebernehmen(R){
+ const ok=await DB().runTransaction(async tx=>{const s=await tx.get(Z.ref);const d=s.data();
+  if(!d||d.status!=='laeuft'||(d.leiter||d.host)!==(R.leiter||R.host))return false;
+  if(L.neuerLeiter(d,Date.now(),LEITER_FRIST)!==Z.uid)return false;
+  tx.update(Z.ref,{leiter:Z.uid,leiterSeit:Date.now(),updatedAt:Date.now()});return true});
+ if(ok){leiterAbosStoppen();Z.wolfSpiegel='';Z.seherGemeldet='';toast('🎙️ Du leitest jetzt das Spiel – die bisherige Spielleitung ist weg.')}
+}
+/* Phasenwechsel per Transaktion. Nur wenn sich seit dem Lesen nichts geändert hat (phaseSeq).
+   patch → Raum, geheim → {uid: Daten (merge)}, S2 → neuer Gesamtzustand für geheim/_spiel. */
+async function schritt(R,patch,geheim,S2){
+ const ref=Z.ref;const gref=uid=>ref.collection('geheim').doc(uid);
+ if(S2)S2={...S2,seq:(S2.seq||0)+1};
+ if(patch.phaseBis)patch={...patch,phaseLaenge:Math.max(1000,patch.phaseBis-Date.now())};
+ const ok=await DB().runTransaction(async tx=>{const s=await tx.get(ref);const d=s.data();
+  if(!d||d.status!=='laeuft'||d.leiter!==Z.uid||d.phase!==R.phase||d.runde!==R.runde||(d.phaseSeq||0)!==(R.phaseSeq||0))return false;
+  tx.update(ref,{...patch,phaseSeq:(d.phaseSeq||0)+1,updatedAt:Date.now()});
+  for(const uid in geheim||{})tx.set(gref(uid),geheim[uid],{merge:true});
+  if(S2)tx.set(gref('_spiel'),S2);
+  return true});
+ if(ok&&S2)Z.spiel=S2;
+ return ok;
+}
+/* Wer ist mit seiner Eingabe fertig? (Weggegangene zählen nicht.) */
+function alleFertig(R,S){
+ const weg=R.weg||[];const z=S.zustand;const leb=z.lebend.filter(p=>!weg.includes(p));
+ switch(R.phase){
+  case'verteilen':return aktive(R).every(p=>(R.bereit||[]).includes(p));
+  case'nacht':case'hexe':{const k=R.phase+R.runde;return leb.every(p=>((Z.akt[p]||{})[k]||{}).fertig)}
+  case'tag':return leb.length>0&&leb.every(p=>(R.bereit||[]).includes(p));
+  case'abstimmung':case'stichwahl':{const w=L.waehler(z).filter(p=>!weg.includes(p));return w.length>0&&w.every(p=>(R.stimmen||{})[p])}
+ }
+ return false;
+}
+async function leiten(R){
+ const S=Z.spiel;const jetzt=Date.now();const k=R.phase+R.runde+'_'+(R.phaseSeq||0);
+ if(R.phase==='nacht')await nachtMitlesen(R,S);
+ const fertig=alleFertig(R,S);
+ if(fertig){if(!Z.fertigSeit[k])Z.fertigSeit[k]=jetzt}else delete Z.fertigSeit[k];
+ const bald=fertig&&jetzt-Z.fertigSeit[k]>=ZEIT.gnade&&jetzt>=(S.minBis||0);
+ const um=jetzt>=R.phaseBis;
+ switch(R.phase){
+  case'verteilen':if(um||bald)await weiterNachTod(R,S,'nacht');break;
+  case'nacht':if(um||bald)await nachtEnde(R,S);break;
+  case'hexe':if(um||bald)await hexeEnde(R,S);break;
+  case'morgen':if(um)await weiterNachTod(R,S,'tag');break;
+  case'jaeger':await jaegerTakt(R,S,um);break;
+  case'tag':if(um||bald)await abstimmungBeginnen(R,S);break;
+  case'abstimmung':case'stichwahl':if(um||bald)await abstimmungEnde(R,S);break;
+  case'urteil':if(um)await weiterNachTod(R,S,'nacht');break;
+ }
+}
+/* Öffentlicher Eintrag in der Totenliste (Rolle nur, wenn „Rollen zeigen“ an ist). */
+const totEintrag=(R,z,t)=>({uid:t.uid,runde:t.runde,wann:t.wann,rolle:R.einst.enthuellen?(z.rollen[t.uid]||null):null});
+const alleGeheim=z=>({alle:z.rollen,liebe:z.liebe||null,tot:true});
+/* Wer gegangen ist (weg), scheidet still aus. */
+function wegEntfernen(R,S){
+ const weg=(R.weg||[]).filter(p=>S.zustand.lebend.includes(p));if(!weg.length)return{S,patch:{},geheim:{}};
+ const r=L.verlassen(S.zustand,weg);
+ return{S:{...S,zustand:r.zustand,verlauf:[...(S.verlauf||[]),{runde:R.runde,wann:'tag',ev:weg.map(u=>({art:'weg',ziel:u})),tote:weg}]},
+  patch:{lebend:r.zustand.lebend,tote:[...(R.tote||[]),...r.tote.map(t=>totEintrag(R,r.zustand,t))]},geheim:{}};
+}
+/* Nach Morgen / Urteil / Jäger: offene Jäger → Jäger, Sieg → Ende, sonst Tag bzw. nächste Nacht. */
+async function weiterNachTod(R,S,danach){
+ const w=wegEntfernen(R,S);
+ if((R.jaegerOffen||[]).length)return jaegerBeginnen(R,w.S,danach,w.patch);
+ if(R.phase!=='verteilen'){const s=L.sieg(w.S.zustand);if(s)return ende(R,w.S,s,w.patch)}
+ if(danach==='tag')return schritt(R,{...w.patch,phase:'tag',phaseBis:Date.now()+(R.einst.diskussion||180)*1000,bereit:[],stimmen:{},jaeger:null},{},w.S);
+ const runde=R.phase==='verteilen'?1:R.runde+1;
+ const S2={...w.S,zustand:{...w.S.zustand,runde},minBis:Date.now()+ZEIT.nachtMin};
+ return schritt(R,{...w.patch,phase:'nacht',runde,phaseBis:Date.now()+(R.einst.nachtZeit||45)*1000,bereit:[],stimmen:{},kandidaten:[],urteil:null,jaeger:null},{},S2);
+}
+/* Nachts laufend: Wolfsstimmen an alle Wölfe spiegeln, Seherin sofort antworten. */
+async function nachtMitlesen(R,S){
+ const z=S.zustand,key='nacht'+R.runde;const gref=uid=>Z.ref.collection('geheim').doc(uid);
+ const woelfe=z.lebend.filter(p=>z.rollen[p]==='werwolf');
+ if(woelfe.length>1){const st={};for(const w of woelfe){const x=(Z.akt[w]||{})[key];if(x&&x.ziel&&L.zielOk(z,w,'woelfe',x.ziel))st[w]=x.ziel}
+  const sig=key+JSON.stringify(st);if(sig!==Z.wolfSpiegel){const b=DB().batch();for(const w of woelfe)b.update(gref(w),{wolfStimmen:st,wolfRunde:R.runde});await b.commit();Z.wolfSpiegel=sig}}
+ const se=z.lebend.find(p=>z.rollen[p]==='seherin');
+ if(se){const x=(Z.akt[se]||{})[key];const sk=key+':'+(x&&x.ziel);
+  if(x&&x.fertig&&L.zielOk(z,se,'seherin',x.ziel)&&Z.seherGemeldet!==sk){await gref(se).set({seher:FV().arrayUnion({runde:R.runde,ziel:x.ziel,rolle:z.rollen[x.ziel]})},{merge:true});Z.seherGemeldet=sk}}
+}
+async function nachtEnde(R,S){
+ const z=S.zustand;const e=L.sammleNacht(z,Z.akt,'nacht'+R.runde,Math.random);
+ const S2={...S,nacht:{...(S.nacht||{}),[R.runde]:e}};
+ if((R.besetzung||{}).hexe){
+  const hx=z.lebend.find(p=>z.rollen[p]==='hexe');const geheim={};
+  /* Der Nachtwächter sieht sein Haus schon jetzt (hängt nicht von der Hexe ab).
+     Am Morgen wird derselbe Eintrag nochmal per arrayUnion geschrieben – doppelt gibt es ihn nicht. */
+  const vor=L.nachtAufloesen(z,{...e,heil:false,gift:null});
+  const nw=z.lebend.find(p=>z.rollen[p]==='nachtwaechter');
+  if(vor.waechter&&nw)geheim[nw]={waechter:FV().arrayUnion({runde:R.runde,ziel:vor.waechter.ziel,ergebnis:vor.waechter.ergebnis})};
+  if(hx)geheim[hx]={opfer:e.wolfZiel||null,opferRunde:R.runde,traenke:z.traenke};
+  S2.minBis=Date.now()+(hx?4000:7000+Math.random()*5000);   // tote Hexe: trotzdem eine Weile „Hexenzeit“
+  return schritt(R,{phase:'hexe',phaseBis:Date.now()+ZEIT.hexe},geheim,S2);
+ }
+ return morgenBerechnen(R,S2,e,{heil:false,gift:null,traum:{}});
+}
+async function hexeEnde(R,S){
+ const z=S.zustand;const e=(S.nacht||{})[R.runde]||L.sammleNacht(z,Z.akt,'nacht'+R.runde,Math.random);
+ return morgenBerechnen(R,S,e,L.sammleHexe(z,Z.akt,'hexe'+R.runde,e.wolfZiel));
+}
+async function morgenBerechnen(R,S,e,h){
+ const z=S.zustand;const res=L.nachtAufloesen(z,{...e,heil:h.heil,gift:h.gift});const z2=res.zustand;
+ const geheim={};const dazu=(u,d)=>{geheim[u]={...(geheim[u]||{}),...d}};
+ for(const t of res.tote)dazu(t.uid,alleGeheim(z2));
+ if(res.waechter){const nw=z.lebend.find(p=>z.rollen[p]==='nachtwaechter');if(nw)dazu(nw,{waechter:FV().arrayUnion({runde:R.runde,ziel:res.waechter.ziel,ergebnis:res.waechter.ergebnis})})}
+ if(z2.liebe&&!z.liebe){const [a,b]=z2.liebe;dazu(a,{verliebt:b});dazu(b,{verliebt:a})}
+ const hx=Object.keys(z2.rollen).find(p=>z2.rollen[p]==='hexe');if(hx)dazu(hx,{traenke:z2.traenke});
+ const be=Object.keys(z2.rollen).find(p=>z2.rollen[p]==='beschuetzer');if(be)dazu(be,{schutzLetzter:z2.schutzLetzter||null});
+ const traum=Object.entries(h.traum||{}).sort((a,b)=>b[1]-a[1])[0];
+ const S2={...S,zustand:z2,minBis:0,verlauf:[...(S.verlauf||[]),{runde:R.runde,wann:'nacht',ev:res.ereignisse,tote:res.tote.map(t=>t.uid)}]};
+ return schritt(R,{phase:'morgen',phaseBis:Date.now()+ZEIT.morgen+ZEIT.proTotem*res.tote.length,lebend:z2.lebend,tote:[...(R.tote||[]),...res.tote.map(t=>totEintrag(R,z2,t))],
+  bericht:{runde:R.runde,tote:res.tote.map(t=>t.uid),verdacht:e.verdacht||{},traum:traum?traum[0]:null},jaegerOffen:[...(R.jaegerOffen||[]),...res.jaeger]},geheim,S2);
+}
+async function jaegerBeginnen(R,S,danach,patch0){
+ const offen=[...(R.jaegerOffen||[])];const j=offen.shift();
+ return schritt(R,{...(patch0||{}),phase:'jaeger',jaeger:{uid:j,danach,ziel:null,fertig:false,rolle:null,kette:[],schluessel:`jaeger${R.runde}_${R.phaseSeq||0}`},jaegerOffen:offen,phaseBis:Date.now()+ZEIT.jaeger},{},S);
+}
+async function jaegerTakt(R,S,um){
+ const j=R.jaeger||{};
+ if(!j.fertig){
+  const x=(Z.akt[j.uid]||{})[j.schluessel];const weg=(R.weg||[]).includes(j.uid);
+  if(!(x&&x.fertig)&&!um&&!weg)return;
+  const res=L.jaegerSchuss(S.zustand,j.uid,x&&x.ziel&&!weg?x.ziel:null,'tag');const z2=res.zustand;const ziel=res.tote.length?res.tote[0].uid:null;
+  const geheim={};for(const t of res.tote)geheim[t.uid]=alleGeheim(z2);
+  const ev=ziel?[{art:'jaeger',von:j.uid,ziel},...res.tote.filter(t=>t.grund==='liebe').map(t=>({art:'liebe',ziel:t.uid}))]:[{art:'jaegerDaneben',von:j.uid}];
+  const S2={...S,zustand:z2,verlauf:[...(S.verlauf||[]),{runde:R.runde,wann:'tag',ev,tote:res.tote.map(t=>t.uid)}]};
+  return schritt(R,{jaeger:{...j,ziel,fertig:true,rolle:ziel&&R.einst.enthuellen?z2.rollen[ziel]:null,kette:res.tote.slice(1).map(t=>t.uid)},lebend:z2.lebend,
+   tote:[...(R.tote||[]),...res.tote.map(t=>totEintrag(R,z2,t))],jaegerOffen:[...(R.jaegerOffen||[]),...res.jaeger],phaseBis:Date.now()+ZEIT.jaegerZeigen+ZEIT.proTotem*Math.max(0,res.tote.length-1)},geheim,S2);
+ }
+ if(um)return weiterNachTod(R,S,j.danach);
+}
+async function abstimmungBeginnen(R,S){return schritt(R,{phase:'abstimmung',phaseBis:Date.now()+ZEIT.abstimmung,stimmen:{},kandidaten:[],bereit:[]},{},null)}
+async function abstimmungEnde(R,S){
+ const z=S.zustand;const weg=R.weg||[];const wl=L.waehler(z).filter(p=>!weg.includes(p));
+ const erg=L.tagAuswerten(R.stimmen||{},wl,{stichwahl:!!R.einst.stichwahl,istStichwahl:R.phase==='stichwahl',kandidaten:R.phase==='stichwahl'?R.kandidaten:null,lebend:z.lebend});
+ if(erg.art==='stichwahl')return schritt(R,{phase:'stichwahl',kandidaten:erg.kandidaten,stimmen:{},phaseBis:Date.now()+ZEIT.stichwahl},{},null);
+ if(erg.art==='tot'){
+  const hr=L.hinrichten(z,erg.ziel);const z2=hr.zustand;const geheim={};for(const t of hr.tote)geheim[t.uid]=alleGeheim(z2);
+  const ev=hr.trottel?[{art:'trottel',ziel:erg.ziel}]:[{art:'urteil',ziel:erg.ziel},...hr.tote.filter(t=>t.grund==='liebe').map(t=>({art:'liebe',ziel:t.uid}))];
+  const S2={...S,zustand:z2,verlauf:[...(S.verlauf||[]),{runde:R.runde,wann:'tag',ev,tote:hr.tote.map(t=>t.uid)}]};
+  return schritt(R,{phase:'urteil',urteil:{ziel:erg.ziel,trottel:hr.trottel,art:'tot',rolle:(hr.trottel||R.einst.enthuellen)?z.rollen[erg.ziel]:null,zaehlung:erg.zaehlung,kandidaten:[],kette:hr.tote.slice(1).map(t=>t.uid)},
+   lebend:z2.lebend,stumm:z2.stumm,tote:[...(R.tote||[]),...hr.tote.map(t=>totEintrag(R,z2,t))],jaegerOffen:[...(R.jaegerOffen||[]),...hr.jaeger],
+   phaseBis:Date.now()+ZEIT.urteil+ZEIT.proTotem*Math.max(0,hr.tote.length-1)},geheim,S2);
+ }
+ const S2={...S,verlauf:[...(S.verlauf||[]),{runde:R.runde,wann:'tag',ev:[{art:'niemand'}],tote:[]}]};
+ return schritt(R,{phase:'urteil',urteil:{ziel:null,trottel:false,art:erg.art,rolle:null,zaehlung:erg.zaehlung,kandidaten:erg.kandidaten||[],kette:[]},phaseBis:Date.now()+ZEIT.urteil},{},S2);
+}
+async function ende(R,S,s,patch0){
+ const z=S.zustand;
+ return schritt(R,{...(patch0||{}),status:'fertig',phase:'ende',phaseBis:0,winner:s,gewinner:L.gewinner(z,s),aufgedeckt:z.rollen,liebe:z.liebe||null,verlauf:S.verlauf||[],lebend:z.lebend,stumm:z.stumm},{},S);
+}
+
+/* ---------- 7. Eingaben der Spieler ----------
+   Nachtaktion / Jägerschuss → aktionen/{uid} (nur ich + Spielleitung lesen).
+   Bereit & Tag-Stimmen → offen im Raum. */
+async function sendeAktion(key,daten){
+ const d={...daten,fertig:true,ts:Date.now()};Z.meineAkt={...Z.meineAkt,[key]:d};delete Z.aendern[key];Atmo.ton('ok');vib(20);zeichneSpiel();
+ try{await Z.ref.collection('aktionen').doc(Z.uid).set({[key]:d},{merge:true})}catch(e){console.warn(e);toast('Das kam nicht an – bitte nochmal.')}
+}
+function bereit(){const R=Z.R;if(!R||(R.bereit||[]).includes(Z.uid))return;Atmo.ton('ok');Z.ref.update({bereit:FV().arrayUnion(Z.uid),updatedAt:Date.now()}).catch(()=>toast('Das kam nicht an.'))}
+function stimme(ziel){
+ const R=Z.R;if(!R||(R.phase!=='abstimmung'&&R.phase!=='stichwahl'))return;
+ if(!(R.lebend||[]).includes(Z.uid)||(R.stumm||[]).includes(Z.uid)){toast('Du darfst nicht abstimmen.');return}
+ if(ziel!=='niemand'&&(!(R.lebend||[]).includes(ziel)||(R.phase==='stichwahl'&&!(R.kandidaten||[]).includes(ziel))))return;
+ Atmo.ton('wahl');vib(15);Z.ref.update({[`stimmen.${Z.uid}`]:ziel,updatedAt:Date.now()}).catch(()=>toast('Stimme kam nicht an.'));
+}
+/* Spielleitung: Diskussion sofort beenden. */
+async function jetztAbstimmen(){const R=Z.R;if(!R||R.leiter!==Z.uid||R.phase!=='tag'||!Z.spiel||Z.busy)return;Z.busy=true;try{await abstimmungBeginnen(R,Z.spiel)}finally{Z.busy=false}}
+
+/* ---------- 8. Tote ----------
+   Wer tot ist, sieht alle Rollen (geheim.alle) und nachts die Geisterstunde.
+   Kein Chat – gespielt wird am Tisch. */
+const binTot=()=>{const R=Z.R;return!!R&&R.status==='laeuft'&&R.phase!=='verteilen'&&!(R.lebend||[]).includes(Z.uid)};
+
+/* ---------- 9. Demo-Bots (nur ?demo) ----------
+   Bots treten bei, tippen nachts, stimmen ab und schießen als Jäger.
+   Sie lesen dafür nur IHR eigenes Geheimnis – wie echte Spieler. */
+const BOTS=['Greta','Bruno','Lotte','Hannes','Frieda','Kalle','Mila','Otto','Ilse','Jupp'];
+const botPlan={};
+const botBald=(k,a,b)=>{const j=Date.now();if(!botPlan[k])botPlan[k]=j+a+Math.random()*(b-a);return j>=botPlan[k]};
+function demoProfile(){Z.profiles={};BOTS.forEach((n,i)=>{Z.profiles['bot'+i]={name:n,avatar:randomAvatar()}})}
+async function demoBotsRein(id,anzahl){for(let i=0;i<anzahl;i++){await sleep(350);await beitreten(id,'bot'+i,Z.profiles['bot'+i])}}
+function demoBots(){
+ const R=Z.R;if(!R||!DEMO||R.status!=='laeuft')return;const db=DB();const raum=db.doc(`${PFAD}/${R.id}`);
+ const sk=R.phase+R.runde+'_'+(R.phaseSeq||0);
+ for(const b of R.players){
+  if(!b.startsWith('bot')||(R.weg||[]).includes(b))continue;
+  const g=db._roh(`${PFAD}/${R.id}/geheim/${b}`)||{};const akt=db._roh(`${PFAD}/${R.id}/aktionen/${b}`)||{};const lebt=(R.lebend||[]).includes(b);
+  const setze=(key,d)=>db.doc(`${PFAD}/${R.id}/aktionen/${b}`).set({[key]:{...d,fertig:true,ts:Date.now()}},{merge:true});
+  if(R.phase==='verteilen'&&!(R.bereit||[]).includes(b)&&botBald(b+sk,1500,6000))raum.update({bereit:FV().arrayUnion(b)});
+  if(R.phase==='jaeger'&&R.jaeger&&R.jaeger.uid===b&&!R.jaeger.fertig&&!(akt[R.jaeger.schluessel]||{}).fertig&&botBald(b+sk,2500,5000))setze(R.jaeger.schluessel,{ziel:pick(R.lebend.filter(p=>p!==b))});
+  if(!lebt)continue;
+  if(R.phase==='nacht'||R.phase==='hexe'){
+   const key=R.phase+R.runde;if((akt[key]||{}).fertig||!g.rolle||!botBald(b+sk,1500,7000))continue;
+   const z={rollen:{[b]:g.rolle},lebend:R.lebend,runde:R.runde,schutzLetzter:g.schutzLetzter||null,traenke:g.traenke||{heil:false,gift:false},stumm:R.stumm||[],tote:[],liebe:null};
+   for(const w of g.rudel||[])z.rollen[w]='werwolf';
+   const auf=L.aufgabe(z,b,R.phase);let d;
+   if(auf==='amor')d={amor:L.mischen(L.ziele(z,b,'amor')).slice(0,2)};
+   else if(auf==='hexe'){const tr=g.traenke||{};d={heil:!!(g.opfer&&g.opferRunde===R.runde&&tr.heil&&Math.random()<.5),gift:tr.gift&&Math.random()<.2?pick(L.ziele(z,b,'gift')):null}}
+   else if(auf==='traum')d={traum:pick(I.TRAEUME).id};
+   else{const zi=L.ziele(z,b,auf);const rudelWahl=auf==='woelfe'&&g.wolfRunde===R.runde?Object.values(g.wolfStimmen||{})[0]:null;d={ziel:rudelWahl&&Math.random()<.75?rudelWahl:pick(zi)}}
+   if(d.ziel===undefined&&auf!=='amor'&&auf!=='hexe'&&auf!=='traum')d.ziel=null;
+   setze(key,d);continue;
+  }
+  if(R.phase==='tag'){if(!(R.bereit||[]).includes(b)&&botBald(b+sk,5000,20000))raum.update({bereit:FV().arrayUnion(b)})}
+  if((R.phase==='abstimmung'||R.phase==='stichwahl')&&!(R.stumm||[]).includes(b)&&!(R.stimmen||{})[b]&&botBald(b+sk,2000,9000)){
+   let opt=R.phase==='stichwahl'?(R.kandidaten||[]).filter(p=>p!==b):R.lebend.filter(p=>p!==b&&!(g.rolle==='werwolf'&&(g.rudel||[]).includes(p)));
+   if(!opt.length)opt=R.lebend.filter(p=>p!==b);raum.update({[`stimmen.${b}`]:opt.length?pick(opt):'niemand'});
+  }
+ }
+}
+
+/* ---------- 10. Erzähler-Modus (offline, ein Handy) ----------
+   Z.erz = {schritt, namen, info{e0:{name}}, rollen, auto, einst, zustand, verteil, si, schritte,
+            nacht{…Eingaben}, bericht, jaegerOffen, jaeger, danach, urteil, kandidaten, verlauf, timerBis, timerRest, sieg}
+   Wird nach jedem Schritt in nc_erz gespeichert (Neuladen geht). */
+function erzNeu(){const namen=LS.get(KEY('erz_namen'),[]);return{schritt:'namen',namen,rollen:L.vorschlag(Math.max(MIN_SPIELER,namen.length)),auto:true,einst:{stichwahl:true,enthuellen:true,diskussion:180},verlauf:[]}}
+function erzSpeichern(){LS.set(KEY('erz'),Z.erz)}
+const eName=u=>((Z.erz&&Z.erz.info||{})[u]||{}).name||'?';
+function erzGo(schritt,extra){Object.assign(Z.erz,extra||{});Z.erz.schritt=schritt;erzSpeichern();go({name:'erz'});erzAnsage()}
+function erzStart(){
+ const E=Z.erz;const n=E.namen.length;const rollen=E.auto?L.vorschlag(n):E.rollen;const f=L.pruefeRollen(rollen,n);if(f.length){toast(f[0]);return}
+ LS.set(KEY('erz_namen'),E.namen);
+ const ids=E.namen.map((_,i)=>'e'+i);const info={};ids.forEach((u,i)=>info[u]={name:E.namen[i]});
+ const map=L.verteilen(ids,rollen);
+ erzGo('verteilen',{info,besetzung:rollen,zustand:L.neuerZustand(ids,map),verteil:0,gesehen:false,verlauf:[],sieg:null});
+}
+function erzNachtStart(runde){const E=Z.erz;E.zustand={...E.zustand,runde};E.nacht={};E.schritte=L.nachtSchritte(L.imSpiel(E.zustand),runde);E.si=0;erzGo('nacht')}
+const erzSchritt=()=>Z.erz.schritte[Z.erz.si];
+/* Ansage beim Betreten eines Schritts (nur Erzähler-Handy). */
+function erzAnsage(){
+ const E=Z.erz;if(!E)return;const s=E.schritt;
+ if(s==='verteilen'&&E.verteil===0&&!E.gesehen)Sprache.sprich(I.ansage('verteilen'));
+ else if(s==='nacht'){const st=erzSchritt();if(st==='einschlafen'){Atmo.wind();Atmo.heulen(2.5,1);Atmo.heulen(3.1,1.12);Sprache.sprich(I.ansage('nacht',{anzahl:E.zustand.runde}))}else if(st!=='aufwachen')Sprache.sprich(I.ansage('e_'+st))}
+ else if(s==='morgen'){Atmo.windAus();Atmo.glocke(3);const t=E.bericht.tote;let x=I.ansage('morgen')+' '+(!t.length?I.ansage('morgenKeiner'):t.length===1?I.ansage('morgenTot',{name:eName(t[0])}):I.ansage('morgenTote',{namen:I.liste(t.map(eName)),anzahl:t.length}));
+  if(E.einst.enthuellen)for(const u of t)x+=` ${eName(u)} war ${I.mitArtikel(E.zustand.rollen[u])}.`;Sprache.sprich(x)}
+ else if(s==='jaeger'&&!E.jaegerFertig)Sprache.sprich(I.ansage('jaeger',{name:eName(E.jaeger)}));
+ else if(s==='tag')Sprache.sprich(I.ansage('diskussion',{anzahl:Math.round(E.einst.diskussion/60)}));
+ else if(s==='abstimmung')Sprache.sprich(I.ansage('abstimmung'));
+ else if(s==='stichwahl')Sprache.sprich(I.ansage('stichwahl',{namen:I.liste((E.kandidaten||[]).map(eName))}));
+ else if(s==='urteil'){const u=E.urteil;Sprache.sprich(u.trottel?I.ansage('trottel',{name:eName(u.ziel)}):u.ziel?I.ansage('urteil',{name:eName(u.ziel)})+(E.einst.enthuellen?' '+I.ansage('urteilRolle',{name:eName(u.ziel),rolle:I.mitArtikel(E.zustand.rollen[u.ziel])}):''):I.ansage('urteilNiemand'))}
+ else if(s==='ende'){Atmo.windAus();Sprache.sprich(I.ansage({dorf:'siegDorf',woelfe:'siegWoelfe',liebe:'siegLiebe'}[E.sieg]||'siegRemis'))}
+}
+function erzWeiter(){
+ const E=Z.erz;const st=erzSchritt();const r=ROLLE_VON_SCHRITT[st];
+ if(st==='amor'&&L.mitRolle(E.zustand,'amor',true).length&&(E.nacht.amor||[]).length!==2){toast('Bitte zwei Verliebte antippen.');return}
+ if(r&&st!=='hexe')Sprache.sprich(I.ansage('e_schlaf',{rolle:st==='woelfe'?'Werwölfe':SCHRITT_NAME[st]}));
+ E.si++;E.gezeigt=false;
+ if(erzSchritt()==='aufwachen'){erzNachtEnde();return}
+ erzSpeichern();render();erzAnsage();
+}
+function erzNachtEnde(){
+ const E=Z.erz;const z=E.zustand;const n=E.nacht||{};
+ const res=L.nachtAufloesen(z,{amor:n.amor,schutz:n.schutz,schlafwandel:n.schlafwandel,seher:n.seher,waechter:n.waechter,wolfZiel:n.wolfZiel,heil:!!n.heil,gift:n.gift||null});
+ E.verlauf=[...(E.verlauf||[]),{runde:z.runde,wann:'nacht',ev:res.ereignisse,tote:res.tote.map(t=>t.uid)}];
+ erzGo('morgen',{zustand:res.zustand,bericht:{tote:res.tote.map(t=>t.uid)},jaegerOffen:res.jaeger,danach:'tag'});
+}
+/* Nach Morgen/Urteil/Jäger: Jäger? Sieg? Sonst Tag bzw. nächste Nacht. */
+function erzNachTod(){
+ const E=Z.erz;
+ if((E.jaegerOffen||[]).length){const j=E.jaegerOffen[0];erzGo('jaeger',{jaeger:j,jaegerOffen:E.jaegerOffen.slice(1),jaegerZiel:null,jaegerFertig:false,jaegerTote:[]});return}
+ const s=L.sieg(E.zustand);if(s){erzGo('ende',{sieg:s});confetti(140);Atmo.ton('sieg');return}
+ if(E.danach==='tag'){erzGo('tag',{timerBis:Date.now()+E.einst.diskussion*1000,timerRest:null,auswahl:null});return}
+ erzNachtStart(E.zustand.runde+1);
+}
+function erzHinrichten(ziel){
+ const E=Z.erz;const z=E.zustand;
+ if(!ziel){E.verlauf=[...E.verlauf,{runde:z.runde,wann:'tag',ev:[{art:'niemand'}],tote:[]}];erzGo('urteil',{urteil:{ziel:null},jaegerOffen:[],danach:'nacht'});return}
+ const hr=L.hinrichten(z,ziel);
+ E.verlauf=[...E.verlauf,{runde:z.runde,wann:'tag',ev:hr.trottel?[{art:'trottel',ziel}]:[{art:'urteil',ziel},...hr.tote.filter(t=>t.grund==='liebe').map(t=>({art:'liebe',ziel:t.uid}))],tote:hr.tote.map(t=>t.uid)}];
+ erzGo('urteil',{zustand:hr.zustand,urteil:{ziel,trottel:hr.trottel,kette:hr.tote.slice(1).map(t=>t.uid)},jaegerOffen:hr.jaeger,danach:'nacht'});
+}
+function erzJaegerSchiessen(){
+ const E=Z.erz;const res=L.jaegerSchuss(E.zustand,E.jaeger,E.jaegerZiel,'tag');const ziel=res.tote.length?res.tote[0].uid:null;
+ E.verlauf=[...E.verlauf,{runde:E.zustand.runde,wann:'tag',ev:ziel?[{art:'jaeger',von:E.jaeger,ziel},...res.tote.filter(t=>t.grund==='liebe').map(t=>({art:'liebe',ziel:t.uid}))]:[{art:'jaegerDaneben',von:E.jaeger}],tote:res.tote.map(t=>t.uid)}];
+ Object.assign(E,{zustand:res.zustand,jaegerFertig:true,jaegerTote:res.tote.map(t=>t.uid),jaegerOffen:[...(E.jaegerOffen||[]),...res.jaeger]});
+ erzSpeichern();render();Sprache.sprich(ziel?I.ansage('jaegerSchuss',{name:eName(ziel)}):I.ansage('jaegerDaneben'));Atmo.ton(ziel?'tod':'wahl');
+}
+
+/* ---------- 11. Ansichten ---------- */
+/* Online-Liste nur in Menü/Warteraum mitlesen (spart Datenbank-Lesezugriffe, siehe shared/firebase.js). */
+function presSteuern(){if(Z.pres)(Z.view.name==='menu'||Z.view.name==='raum'?Z.pres.resume():Z.pres.pause())}
+function go(v){Z.view=v;presSteuern();render()}
+function render(){
+ const n=Z.view.name;document.body.classList.toggle('full',n==='spiel'||n==='erz');renderTop();
+ if(n==='spiel'){zeichneSpiel(true);return}
+ const vw=$('#view');const keep={};vw.querySelectorAll('input[id]').forEach(i=>{if(!i.readOnly)keep[i.id]=i.value});const fokus=document.activeElement&&document.activeElement.id;const st=vw.scrollTop;
+ vw.innerHTML=(VIEWS[n]||VIEWS.menu)(Z.view);
+ for(const id in keep){const el=document.getElementById(id);if(el&&!el.value)el.value=keep[id]}
+ if(fokus){const el=document.getElementById(fokus);if(el&&el.tagName==='INPUT'){el.focus();try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}}}
+ const E=Z.erz;scrollStelle(vw,st,n+':'+(n==='raum'&&Z.R?Z.R.id:n==='erz'&&E?[E.schritt,E.si|0,E.verteil|0,E.gleichMarkierung?1:0,E.jaegerFertig?1:0].join('_'):''));
+}
+/* Neue Ansicht, Phase oder Runde → nach oben. Sonst (nur neu gezeichnet) Scroll behalten. */
+function scrollStelle(vw,st,key){if(key===Z.scrollKey)vw.scrollTop=st;else{vw.scrollTop=0;Z.scrollKey=key}}
+function renderTop(){
+ $('#top').innerHTML=`<div class="top-l"><a class="xbtn" href="../" aria-label="Zurück zu allen Spielen">‹</a><div class="logo">NACHT<span>CLASH</span></div></div>
+ <div class="top-r">${Z.online&&!DEMO?`<span class="chip"><i class="live"></i>${Z.onlineIds.size+1}</span>`:''}${Z.stand?`<span class="chip">🪙 ${fmt(muenzenGesamt())}</span><span class="chip gold">⭐ ${fmt(Z.stand.punkte)}</span>`:''}</div>`;
+}
+const avHTML=inf=>`<span class="av">${avatarSVG((inf||{}).avatar)}</span>`;
+const musterText=m=>(MUSTER[m]||'✦ ').repeat(80);
+/* Rollenkarte im eigenen Look (inhalte.js ROLLEN.karte/muster). opt: {klein, extra} */
+function karteHTML(rolle,opt){
+ opt=opt||{};const r=I.ROLLEN[rolle];if(!r)return'';const [k1,k2,ka]=r.karte;
+ return `<div class="rk m-${r.muster}${opt.klein?' klein':''}" style="--k1:${k1};--k2:${k2};--ka:${ka};--muster:'${musterText(r.muster)}'"><i class="rahmen"></i><span class="team">${L.team(rolle)==='wolf'?'🐺 Rudel':'🏘️ Dorf'}</span><div class="em">${r.emoji}</div><div class="rn">${esc(r.name)}</div>${opt.klein?'':`<div class="rt">${esc(r.text)}</div><div class="rz">${esc(r.ziel)}</div>`}${opt.extra||''}</div>`;
+}
+const miniKarte=rolle=>{const r=I.ROLLEN[rolle]||{karte:['#333','#111','#888'],emoji:'❔'};return `<span class="rk mini" style="--k1:${r.karte[0]};--k2:${r.karte[1]};--ka:${r.karte[2]}">${r.emoji}</span>`};
+/* Verdeckte Karte: gedrückt halten zum Ansehen. */
+function halteKarte(rolle,extra,klein){return halteFrei('🌘','Gedrückt halten','zum Ansehen – niemandem zeigen',karteHTML(rolle,{extra}),klein?'klein':'')}
+/* Allgemeine Halte-Karte: Rückseite (Symbol, Titel, Hinweis), Vorderseite beliebig. */
+function halteFrei(sym,titel,klein2,vorne,kl,stil){return `<div class="halte${kl?' '+kl:''}" tabindex="0" role="button" aria-label="${esc(titel)} – gedrückt halten" ${stil?`style="${stil}"`:''}><div class="rueck"><div class="mondsym">${sym}</div><b>${esc(titel)}</b><small>${esc(klein2)}</small></div><div class="vorne">${vorne}</div></div>`}
+function rollenUebersicht(){openOverlay(`<h3>Alle Rollen</h3><div class="rollen" style="max-height:60svh;overflow:auto">${L.REIHENFOLGE.map(r=>`<div class="rz">${miniKarte(r)}<div class="mid"><div class="t1">${esc(I.ROLLEN[r].name)} <small class="muted">${L.team(r)==='wolf'?'· Rudel':'· Dorf'}</small></div><div class="t2">${esc(I.ROLLEN[r].text)}</div></div></div>`).join('')}</div><div class="acts"><button class="btn ghost block" data-a="closeOvl">Schließen</button></div>`)}
+/* Rollen-Zusammenstellung (Warteraum und Erzähler). ort = 'raum' | 'erz' */
+function rollenEditor(rollen,auto,n,darf,ort){
+ const r=auto?L.vorschlag(n):rollen;const f=L.pruefeRollen(r,n);
+ return `<button class="optrow" data-a="rollenAuto" data-o="${ort}" ${darf?'':'disabled'}><span>✨ Vorschlag für ${Math.max(n,MIN_SPIELER)} Spieler<small>${auto?'passt sich automatisch an die Spielerzahl an':'aus – du stellst selbst zusammen'}</small></span><span class="tag${auto?' go':''}">${auto?'an':'aus'}</span></button>
+ <div class="rollen" style="margin-top:8px">${L.REIHENFOLGE.map(id=>{const k=r[id]|0;const R0=I.ROLLEN[id];return `<div class="rz${k?'':' null'}">${miniKarte(id)}<div class="mid"><div class="t1">${esc(R0.name)}</div><div class="t2">${esc(R0.kurz)}</div></div>${darf?`<div class="zahl"><button data-a="rolle" data-o="${ort}" data-r="${id}" data-d="-1" ${k<=0?'disabled':''} aria-label="weniger">−</button><b>${k}</b><button data-a="rolle" data-o="${ort}" data-r="${id}" data-d="1" ${k>=L.REGELN[id].max?'disabled':''} aria-label="mehr">+</button></div>`:`<div class="zahl"><b>${k}</b></div>`}</div>`}).join('')}</div>
+ <div class="hinw">${L.summe(r)} Rollen · ${n} Spieler</div>${f.length&&n>=MIN_SPIELER?`<div class="fehler">⚠️ ${esc(f[0])}</div>`:''}`;
+}
+function noticeHTML(){
+ if(DEMO)return `<div class="notice"><b>Testmodus.</b> Ohne Datenbank: Demo-Raum mit Bots und Erzähler-Modus.</div>`;
+ if(!Z.online)return `<div class="notice"><b>Offline.</b> Live braucht Internet – der Erzähler-Modus geht trotzdem.</div>`;
+ if(!(Z.me&&Z.me.name))return `<div class="notice"><b>Noch kein Charakter.</b> Leg ihn im Hub an. <a href="../" style="color:var(--sky)">Zum Hub</a></div>`;
+ return'';
+}
+const VIEWS={
+loading(){return `<div class="loading"><div class="spinq">🐺</div><p class="muted">Der Mond geht auf …</p></div>`},
+menu(){
+ const st=Z.stand||L.neuStand();const erz=Z.erz&&Z.erz.schritt&&Z.erz.schritt!=='namen'&&Z.erz.schritt!=='ende'&&Z.erz.zustand;
+ const inv=Object.values(Z.invites).filter(r=>r.status==='lobby'&&!r.players.includes(Z.uid)&&Date.now()-(r.createdAt||0)<3600e3);
+ const lauf=Object.values(Z.myGames).filter(r=>(r.status==='lobby'||r.status==='laeuft')&&!(r.weg||[]).includes(Z.uid)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+ return `<div class="hero"><div class="hero-logo">NACHT<span>CLASH</span></div><div class="unter">Werwolf am Tisch – das Handy ist der Spielleiter. 5–16 Leute.</div></div>
+ ${noticeHTML()}
+ ${inv.map(r=>{const h=r.info[r.host]||{};return `<div class="row" style="margin-top:12px;border-color:var(--gold)">${avHTML(h)}<div class="mid"><div class="t1">${esc(h.name)} lädt dich ein!</div><div class="t2">Dorf ${esc(r.code||'')} · ${r.players.length} Spieler</div></div><button class="btn small coral" data-a="beitreten" data-v="${esc(r.id)}">Rein da</button></div>`}).join('')}
+ ${lauf.map(r=>`<button class="row" style="margin-top:10px" data-a="oeffne" data-v="${esc(r.id)}"><span style="font-size:28px">${r.status==='lobby'?'🚪':'🌙'}</span><div class="mid"><div class="t1">${r.status==='lobby'?'Dorf wartet':'Partie läuft'} · ${r.players.length} Spieler</div><div class="t2">${r.players.map(p=>esc((r.info[p]||{}).name)).join(', ')}</div></div><span class="tag go">Weiter</span></button>`).join('')}
+ ${erz?`<button class="row" style="margin-top:10px;border-color:var(--mint)" data-a="erzWeiterspielen"><span style="font-size:28px">📖</span><div class="mid"><div class="t1">Erzähler-Partie fortsetzen</div><div class="t2">${Z.erz.namen.length} Spieler · Runde ${Z.erz.zustand.runde}</div></div><span class="tag go">Weiter</span></button>`:''}
+ <div class="modes">
+  <button class="mode" style="--g1:#5B3FD1;--g2:#22135E;--sh:#120A35" data-a="neuerRaum" ${!Z.online?'disabled':''}><span class="big">🐺</span><div><h3>${DEMO?'Demo-Raum mit Bots':'Neues Dorf'}</h3><p>${DEMO?'Du und 6 Bots – alles läuft im Browser, ohne Datenbank.':'Raum aufmachen, Code am Tisch zeigen, jeder spielt am eigenen Handy.'}</p></div></button>
+  <button class="mode" style="--g1:#C2546A;--g2:#5A1E3A;--sh:#30101F" data-a="erzaehler"><span class="big">📖</span><div><h3>Erzähler-Modus</h3><p>Ohne Internet, ein Handy: Einer moderiert, die App sagt an und rechnet alles aus.</p></div></button>
+ </div>
+ <form class="codeform" id="codeForm"><input id="codeIn" class="inp" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Raum-Code"><button class="btn" ${!Z.online?'disabled':''}>Beitreten</button></form>
+ <h2 class="sec">Deine Bilanz</h2>
+ <div class="stats"><div class="stat"><b>${st.siege}</b><span>Siege</span></div><div class="stat"><b>${st.spiele}</b><span>Partien</span></div><div class="stat"><b>${st.ueberlebt}</b><span>Überlebt</span></div><div class="stat"><b>${st.alsWolf}</b><span>Als Wolf</span></div><div class="stat"><b>${st.wolfSiege}</b><span>Wolfsiege</span></div><div class="stat"><b>${st.dorfSiege}</b><span>Dorfsiege</span></div></div>
+ <h2 class="sec">So geht’s</h2>
+ <div class="empty" style="text-align:left">Jeder bekommt geheim eine Rolle. <b>Nachts</b> werden alle Handys dunkel und jeder tippt etwas – die Wölfe ihr Opfer, die Seherin ihren Blick, alle anderen ihren Verdacht. <b>Am Morgen</b> verkündet das Handy, wer gestorben ist. <b>Tagsüber</b> wird diskutiert und offen abgestimmt. Das Dorf gewinnt, wenn alle Wölfe tot sind – die Wölfe, wenn sie gleich viele sind wie der Rest.<br><b>Münzen:</b> live mit Freunden Sieger 5 🪙, alle anderen 1 🪙.</div>
+ <div style="display:grid;gap:8px;margin-top:12px">
+  <button class="optrow" data-a="regeln">📜 Alle Rollen ansehen <span class="tag">${L.REIHENFOLGE.length}</span></button>
+  <button class="optrow" data-a="togTon">🔊 Ton <span class="tag${tonAn()?' go':''}">${tonAn()?'an':'aus'}</span></button>
+  <button class="optrow" data-a="togStimme">🗣️ Sprachansage <span class="tag${stimmeAn()?' go':''}">${stimmeAn()?'an':'aus'}</span></button>
+ </div>`;
+},
+raum(){
+ const R=Z.R;if(!R)return VIEWS.loading();
+ const url=`${location.origin}${location.pathname}#tisch-${R.id}`;const host=R.host===Z.uid;const n=R.players.length;
+ const freunde=Object.entries(Z.profiles).filter(([id,p])=>id!==Z.uid&&p&&p.name&&!R.players.includes(id)).sort((a,b)=>(Z.onlineIds.has(b[0])?1:0)-(Z.onlineIds.has(a[0])?1:0));
+ const slots=[...R.players.map(p=>`<div class="pslot">${p===R.host?'<span class="kr">👑</span>':''}${avHTML(R.info[p])}<span class="nm">${esc((R.info[p]||{}).name)}</span></div>`),...Array(Math.max(0,MIN_SPIELER-n)).fill('<div class="pslot leer"><span class="av">?</span><span class="nm">frei</span></div>')];
+ const rollen=R.einst.auto?L.vorschlag(n):R.einst.rollen;const fehler=L.pruefeRollen(rollen,n);
+ const e=R.einst;
+ return `<div class="raum"><div class="qtop"><button class="xbtn" data-a="verlassenFrage" aria-label="Verlassen">‹</button><div class="qlabel" style="font-size:20px">Das Dorf versammelt sich</div><button class="xbtn" data-a="regeln" aria-label="Rollen">📜</button></div>
+ <div class="codebox"><small>Raum-Code am Tisch</small><b>${esc(R.code||'????')}</b></div>
+ <div class="acts" style="grid-template-columns:1fr 1fr;margin-top:6px"><button class="btn small" data-a="teilen">🔗 Link teilen</button><a class="btn small mint" href="https://wa.me/?text=${encodeURIComponent(`${myName()} lädt dich zu Nachtclash ein! 🐺 Code ${R.code} – ${url}`)}" target="_blank" rel="noopener">💬 WhatsApp</a></div>
+ <input id="invUrl" class="inp" readonly value="${esc(url)}" style="font-size:13px;margin-top:8px" aria-label="Einladungslink">
+ <h2 class="sec">Dorfbewohner <small>${n} / ${MAX_SPIELER}</small></h2><div class="pgrid">${slots.join('')}</div>
+ <h2 class="sec">Freunde einladen</h2>
+ <div class="list">${freunde.length?freunde.slice(0,12).map(([id,p])=>{const eing=(R.invited||[]).includes(id);return `<div class="row"><span class="avwrap"><span class="av" style="display:block;width:42px;height:42px;border-radius:50%;overflow:hidden">${avatarSVG(p.avatar)}</span>${Z.onlineIds.has(id)?'<i class="ondot"></i>':''}</span><div class="mid"><div class="t1">${esc(p.name)}</div><div class="t2">${DEMO?'Bot':Z.onlineIds.has(id)?'online':'nicht online'}</div></div><button class="btn small${eing?' ghost':''}" data-a="einladen" data-v="${esc(id)}" ${eing?'disabled':''}>${eing?'Eingeladen':'Einladen'}</button></div>`}).join(''):'<div class="empty">Alle Freunde sind schon drin – oder zeig den Code.</div>'}</div>
+ <h2 class="sec">Rollen ${host?'':'<small>stellt der Gastgeber ein</small>'}</h2>
+ ${rollenEditor(e.rollen,e.auto,n,host,'raum')}
+ <h2 class="sec">Regeln ${host?'':'<small>legt der Gastgeber fest</small>'}</h2>
+ <button class="optrow" data-a="einstTog" data-k="stichwahl" ${host?'':'disabled'}><span>⚖️ Gleichstand am Tag<small>${e.stichwahl?'Stichwahl zwischen den Gleichen':'niemand wird verbannt'}</small></span><span class="tag go">${e.stichwahl?'Stichwahl':'niemand'}</span></button>
+ <button class="optrow" data-a="einstTog" data-k="enthuellen" ${host?'':'disabled'}><span>🃏 Rolle beim Tod zeigen<small>${e.enthuellen?'alle sehen die Karte der Toten':'Rollen bleiben bis zum Schluss geheim'}</small></span><span class="tag${e.enthuellen?' go':''}">${e.enthuellen?'an':'aus'}</span></button>
+ <div class="lbl">Diskussion am Tag</div><div class="seg">${[120,180,300,420].map(s=>`<button class="${e.diskussion===s?'on':''}" data-a="einst" data-k="diskussion" data-v="${s}" ${host?'':'disabled'}>${s/60} Min</button>`).join('')}</div>
+ <div class="lbl">Zeit pro Nacht</div><div class="seg">${[30,45,60,90].map(s=>`<button class="${e.nachtZeit===s?'on':''}" data-a="einst" data-k="nachtZeit" data-v="${s}" ${host?'':'disabled'}>${s} s</button>`).join('')}</div>
+ ${host?`<button class="btn big" data-a="starten" ${n<MIN_SPIELER||fehler.length?'disabled':''}>${n<MIN_SPIELER?`Noch ${MIN_SPIELER-n} Leute fehlen …`:fehler.length?'Rollen passen nicht':'🌙 Die Nacht beginnt!'}</button>`:`<div class="empty" style="margin-top:16px">Warte, bis <b>${esc((R.info[R.host]||{}).name)}</b> startet …</div>`}
+ <p class="hinw">Wer startet, ist die Spielleitung: sein Handy spricht die Ansagen und rechnet. Unter Freunden okay – technisch kann dieses Handy alle Rollen sehen.</p></div>`;
+},
+erz(){return erzHTML()}
+};
+
+/* ----- Live-Spielansicht ----- */
+function phaseTitel(R){
+ const r=R.runde||1;
+ return{verteilen:['🃏 Rollen ansehen','Gedrückt halten, merken, bereit drücken'],nacht:[`🌙 Nacht ${r}`,'Augen zu – jeder tippt still'],hexe:[`🌙 Nacht ${r}`,'Die Hexe ist wach'],
+  morgen:[`🌅 Morgen ${r}`,'Das Dorf erwacht'],jaeger:['🏹 Der Jäger','Ein letzter Schuss'],tag:[`☀️ Tag ${r}`,'Diskussion'],abstimmung:[`⚖️ Tag ${r}`,'Abstimmung – offen'],
+  stichwahl:[`⚖️ Tag ${r}`,'Stichwahl'],urteil:['⚖️ Das Urteil','Das Dorf hat entschieden']}[R.phase]||['🐺 Nachtclash',''];
+}
+/* Was weiß ich über die Rolle von u? (eigene, Rudel, Tote-Sicht, öffentlich enthüllt) */
+function bekannteRolle(u){
+ const R=Z.R,g=Z.geheim||{};if(!R)return null;
+ if(u===Z.uid)return g.rolle||null;
+ if(R.status==='fertig')return(R.aufgedeckt||{})[u]||null;
+ if(g.alle)return g.alle[u]||null;
+ const t=(R.tote||[]).find(x=>x.uid===u);if(t&&t.rolle)return t.rolle;
+ if((R.stumm||[]).includes(u))return'dorftrottel';
+ if((g.rudel||[]).includes(u))return'werwolf';
+ return null;
+}
+/* Mein Ausschnitt des Zustands – reicht für aufgabe()/ziele() aus logik.js. */
+function meinZustand(){
+ const R=Z.R,g=Z.geheim||{};const z={rollen:{[Z.uid]:g.rolle},lebend:R.lebend||[],runde:R.runde,schutzLetzter:g.schutzLetzter||null,traenke:g.traenke||{heil:false,gift:false},stumm:R.stumm||[],tote:[],liebe:null};
+ for(const w of g.rudel||[])z.rollen[w]='werwolf';return z;
+}
+function zielButtons(R,liste,sel,extraFn){
+ return `<div class="ziele">${liste.map(u=>{const inf=R.info[u]||{};return `<button class="zb${sel.includes(u)?' on':''}" data-a="waehle" data-v="${esc(u)}">${avHTML(inf)}<span class="nm">${esc(inf.name)}${u===Z.uid?' (du)':''}</span>${extraFn?extraFn(u):''}</button>`}).join('')}</div>`;
+}
+function zeichneSpiel(voll){
+ const R=Z.R;if(!R||Z.view.name!=='spiel')return;
+ if(Z.haelt){Z.renderWartet=true;return}
+ const vw=$('#view');const st=vw.scrollTop;
+ const [t1,t2]=phaseTitel(R);const dunkel=R.phase==='nacht'||R.phase==='hexe';
+ const tot=binTot();
+ vw.innerHTML=`<div class="skopf"><button class="ibtn" data-a="spielMenu" aria-label="Menü">‹</button><div class="phase"><b>${t1}</b><small>${esc(t2)}</small></div>
+  <div class="zeit" id="zeit"><svg viewBox="0 0 44 44"><circle class="bg" cx="22" cy="22" r="18"/><circle class="fg" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="0"/></svg><b id="zeitT"></b></div>
+  <button class="ibtn" data-a="meineRolle" aria-label="Rolle und Notizen">🃏</button></div>
+  <div id="inhalt">${phaseInhalt(R)}</div>
+  ${dunkel&&!tot?'':`<div class="leiste" id="leiste"></div>`}`;
+ scrollStelle(vw,st,'spiel:'+R.id+':'+R.status+':'+R.phase+':'+R.runde);zeichneLeiste();zeichneZeit();
+}
+function phaseInhalt(R){
+ const g=Z.geheim||{};if(!g.rolle&&R.players.includes(Z.uid))return `<div class="pan"><div class="loading" style="min-height:30vh"><div class="spinq">🃏</div><p class="muted">Karten werden gemischt …</p></div></div>`;
+ switch(R.phase){
+  case'verteilen':return inhaltVerteilen(R,g);
+  case'nacht':case'hexe':return binTot()?inhaltGeist(R,g):inhaltNacht(R,g);
+  case'morgen':return inhaltMorgen(R,g);
+  case'jaeger':return inhaltJaeger(R,g);
+  case'tag':return inhaltTag(R,g);
+  case'abstimmung':case'stichwahl':return inhaltAbstimmung(R,g);
+  case'urteil':return inhaltUrteil(R,g);
+ }
+ return'';
+}
+/* Zusatzinfos auf der eigenen Karte: Rudel, Verliebt, Tränke, stumm. */
+function rollenExtra(R,g){
+ const n=u=>esc(nameVon(R,u));const x=[];
+ if(g.rolle==='werwolf'){const a=(g.rudel||[]).filter(u=>u!==Z.uid);x.push(a.length?`🐺 Dein Rudel: ${a.map(n).join(', ')}`:'🐺 Du bist der einzige Wolf.')}
+ if(g.verliebt)x.push(`💘 Verliebt in ${n(g.verliebt)}`);
+ if(g.rolle==='hexe'&&g.traenke)x.push(`🧪 Heiltrank ${g.traenke.heil?'✔':'✘'} · ☠️ Gifttrank ${g.traenke.gift?'✔':'✘'}`);
+ if((R.stumm||[]).includes(Z.uid))x.push('🤐 Du darfst nicht mehr abstimmen.');
+ return x.map(t=>`<div class="xtra">${t}</div>`).join('');
+}
+/* Notizen: alles, was Seherin und Nachtwächter bisher gesehen haben (bleibt die ganze Partie). */
+function notizen(R,g){
+ const n=u=>esc(nameVon(R,u));const x=[];
+ for(const s of g.seher||[])x.push(`🔮 Nacht ${s.runde}: ${n(s.ziel)} = ${esc((I.ROLLEN[s.rolle]||{}).emoji||'')} ${esc((I.ROLLEN[s.rolle]||{}).name||s.rolle)}`);
+ for(const w of g.waechter||[])x.push(`🏮 Nacht ${w.runde}: ${n(w.ziel)} – ${esc(I.WAECHTER_ERGEBNIS[w.ergebnis]||'')}`);
+ return x;
+}
+function notizKarte(R,g){const x=notizen(R,g);if(!x.length)return'';
+ return halteFrei('📜','Deine Notizen','gedrückt halten – nur für dich',`<div class="notizblatt"><b>📜 Notizen</b>${x.map(t=>`<div>${t}</div>`).join('')}</div>`,'notiz',`height:${70+x.length*46}px;min-height:150px`)}
+/* Vision einer Runde groß zeigen (gedrückt halten): Seherin = Karte des Gesehenen, Nachtwächter = Haus. */
+function visionen(R,g,runde){
+ let h='';const s=(g.seher||[]).find(x=>x.runde===runde);const w=(g.waechter||[]).find(x=>x.runde===runde);
+ if(s)h+=`<div class="vision"><span class="lbl2">🔮 Deine Vision – Nacht ${runde}</span>${halteFrei('🔮','Vision ansehen','gedrückt halten – niemandem zeigen',karteHTML(s.rolle,{extra:`<div class="xtra">🔮 ${esc(nameVon(R,s.ziel))}</div>`}))}</div>`;
+ if(w){const r=I.ROLLEN.nachtwaechter;const t=I.WAECHTER_ERGEBNIS[w.ergebnis]||'';const i=t.indexOf(' ');
+  h+=`<div class="vision"><span class="lbl2">🏮 Deine Nachtrunde – Nacht ${runde}</span>${halteFrei('🏮','Beobachtung ansehen','gedrückt halten – niemandem zeigen',`<div class="rk" style="--k1:${r.karte[0]};--k2:${r.karte[1]};--ka:${r.karte[2]};--muster:'${musterText(r.muster)}'"><i class="rahmen"></i><span class="team">🏮 Das Haus von</span><div class="rn">${esc(nameVon(R,w.ziel))}</div><div class="em">${t.slice(0,i)}</div><div class="rn">${esc(t.slice(i+1))}</div></div>`)}</div>`}
+ return h;
+}
+function inhaltVerteilen(R,g){
+ const b=R.bereit||[];const ich=b.includes(Z.uid);
+ return `<div class="pan">${halteKarte(g.rolle,rollenExtra(R,g))}
+  <button class="btn big${ich?' ghost':''}" data-a="bereit" ${ich?'disabled':''}>${ich?'✔ Bereit – warte auf die anderen':'Ich kenne meine Rolle'}</button>
+  <div class="hinw">${b.length} / ${aktive(R).length} bereit · Die Nacht beginnt, wenn alle bereit sind.</div></div>`;
+}
+function inhaltGeist(R,g){
+ const alle=g.alle||{};
+ return `<div class="pan"><h2>👻 Geisterstunde</h2><p class="frage">Du bist tot – aber du siehst alles. Psst, nichts verraten!</p>
+  <div class="rgrid">${R.players.map(u=>{const r=alle[u]||bekannteRolle(u);const tot=!(R.lebend||[]).includes(u);const inf=R.info[u]||{};
+   return `<div class="rg${tot?' tot':''}">${(g.liebe||[]).includes(u)?'<span class="mk">💘</span>':''}${avHTML(inf)}<span class="nm">${esc(inf.name)}</span><span class="rr">${r?`${I.ROLLEN[r].emoji} ${esc(I.ROLLEN[r].name)}`:'?'}</span></div>`}).join('')}</div></div>`;
+}
+/* Nacht- und Hexenphase für Lebende: jeder hat eine Aufgabe, alles sieht gleich aus. */
+function inhaltNacht(R,g){
+ const z=meinZustand();const auf=L.aufgabe(z,Z.uid,R.phase);const key=R.phase+R.runde;const T=I.AUFGABEN[auf]||I.AUFGABEN.verdacht;
+ const frage=auf==='verdacht'?I.VERDACHT_FRAGEN[R.runde%I.VERDACHT_FRAGEN.length]:T.frage;
+ const gesendet=(Z.meineAkt||{})[key]||{};const fertig=gesendet.fertig&&!Z.aendern[key];
+ const sel=Z.auswahl[key]||{};let inner='';
+ if(fertig){
+  let info='';
+  if(auf==='seherin')info=visionen(R,g,R.runde)||'<p class="hinw">🔮 Die Kugel wird klar …</p>';
+  else if(auf==='nachtwaechter')info='<p class="hinw">🏮 Was du gesehen hast, zeigt sich, sobald die Wölfe fertig sind.</p>';
+  else if(R.phase==='hexe')info=visionen(R,g,R.runde);
+  else if(auf==='woelfe')info=wolfInfo(R,g);
+  return `<div class="pan"><div class="erledigt"><div class="em">😴</div><h2>Erledigt</h2><p class="frage">Augen zu und warten, bis es hell wird.</p>${info}
+   ${auf!=='seherin'?`<button class="btn small ghost" data-a="aendern" data-v="${key}">Ändern</button>`:''}</div></div>`;
+ }
+ if(auf==='traum'){
+  inner=visionen(R,g,R.runde)+`<div class="traeume"${visionen(R,g,R.runde)?' style="margin-top:14px"':''}>${I.TRAEUME.map(t=>`<button class="zb${sel.traum===t.id?' on':''}" data-a="traum" data-v="${t.id}">${t.emoji}<span class="nm">${esc(t.name)}</span></button>`).join('')}</div>`;
+ }else if(auf==='hexe'){
+  const tr=g.traenke||{heil:false,gift:false};const opfer=g.opferRunde===R.runde?g.opfer:null;
+  inner=`<div class="pan" style="background:rgba(0,0,0,.25);margin-bottom:10px;text-align:center">${opfer?`<div class="mehr">Die Wölfe haben erwischt:</div>${avHTML(R.info[opfer]).replace('class="av"','class="av" style="width:64px;height:64px;margin:6px auto"')}<b>${esc(nameVon(R,opfer))}${opfer===Z.uid?' (du!)':''}</b>`:'<b>🐾 Heute Nacht kein Opfer.</b>'}</div>
+   <button class="trank${sel.heil?' on':''}" data-a="heil" ${tr.heil&&opfer?'':'disabled'}><span class="em">🧪</span><span>${tr.heil?(opfer?`Heiltrank: ${esc(nameVon(R,opfer))} retten`:'Heiltrank (niemand zu retten)'):'Heiltrank schon verbraucht'}</span></button>
+   <div class="mehr" style="margin:4px 0 8px">${tr.gift?'☠️ Gifttrank: jemanden antippen (nochmal tippen = abwählen)':'☠️ Gifttrank schon verbraucht'}</div>
+   ${tr.gift?zielButtons(R,L.ziele(z,Z.uid,'gift'),sel.gift?[sel.gift]:[]):''}`;
+ }else{
+  const liste=L.ziele(z,Z.uid,auf);const wahl=auf==='amor'?(sel.amor||[]):sel.ziel?[sel.ziel]:[];
+  const pf=auf==='woelfe'&&g.wolfRunde===R.runde?u=>{const k=Object.values(g.wolfStimmen||{}).filter(x=>x===u).length;return k?`<span class="pf">🐾${k}</span>`:''}:null;
+  inner=(auf==='woelfe'?wolfInfo(R,g):'')+(auf==='beschuetzer'&&g.schutzLetzter?`<p class="hinw" style="margin-top:-6px">Letzte Nacht: ${esc(nameVon(R,g.schutzLetzter))} – heute nicht nochmal.</p>`:'')+zielButtons(R,liste,wahl,pf);
+ }
+ const ok=auf==='amor'?(sel.amor||[]).length===2:auf==='hexe'?true:auf==='traum'?!!sel.traum:!!sel.ziel;
+ return `<div class="pan"><h2>${esc(T.titel)}</h2><p class="frage">${esc(frage)}</p>${inner}
+  <button class="btn big ok-btn" data-a="nachtOk" data-v="${auf}" ${ok?'':'disabled'}>${esc(T.knopf)}</button></div>`;
+}
+function wolfInfo(R,g){
+ const a=(g.rudel||[]).filter(u=>(R.lebend||[]).includes(u));if(a.length<2)return'<div class="rudel"><span>🐺 Du jagst allein</span></div>';
+ const st=g.wolfRunde===R.runde?g.wolfStimmen||{}:{};
+ return `<div class="rudel">${a.map(u=>`<span>🐺 ${esc(nameVon(R,u))}${u===Z.uid?' (du)':''} → ${st[u]?esc(nameVon(R,st[u])):'…'}</span>`).join('')}</div>`;
+}
+function totKarten(R,liste){
+ return `<div class="tote">${liste.map((u,i)=>{const t=(R.tote||[]).find(x=>x.uid===u)||{};const r=t.rolle||(Z.geheim.alle||{})[u]||null;
+  return `<div class="totk" style="--i:${i}">${avHTML(R.info[u])}<b>${esc(nameVon(R,u))}${u===Z.uid?' (du)':''}</b><span class="stempel">TOT</span>${r?`<span class="rlb">${I.ROLLEN[r].emoji} ${esc(I.ROLLEN[r].name)}</span>`:''}</div>`}).join('')}</div>`;
+}
+function inhaltMorgen(R,g){
+ const b=R.bericht||{};const tote=b.tote||[];
+ const v=Object.entries(b.verdacht||{}).sort((x,y)=>y[1]-x[1]).slice(0,5);const max=v.length?v[0][1]:1;
+ const tr=b.traum&&I.TRAEUME.find(t=>t.id===b.traum);
+ return `<div class="pan bericht"><div class="glocke">🔔</div><h2>Das Dorf erwacht</h2>
+  ${tote.length?totKarten(R,tote):'<div class="keiner">🌤️ Niemand ist gestorben!</div>'}
+  ${v.length?`<div class="mehr" style="margin-top:6px">Wer wurde nachts verdächtigt? (anonym)</div><div class="verdacht">${v.map(([u,k])=>`<div class="vz"><span style="min-width:84px">${esc(nameVon(R,u))}</span><span class="bar"><i style="width:${Math.round(100*k/max)}%"></i></span><span>×${k}</span></div>`).join('')}</div>`:''}
+  ${tr?`<p class="hinw">${tr.emoji} Viele träumten heute von: ${esc(tr.name)}.</p>`:''}
+  ${visionen(R,g,b.runde)}</div>`;
+}
+function inhaltJaeger(R,g){
+ const j=R.jaeger||{};const n=u=>esc(nameVon(R,u));
+ if(!j.fertig&&j.uid===Z.uid){
+  const key=j.schluessel;const gesendet=((Z.meineAkt||{})[key]||{}).fertig;const sel=(Z.auswahl[key]||{}).ziel;
+  if(gesendet)return `<div class="pan erledigt"><div class="em">🏹</div><h2>Schuss abgegeben</h2></div>`;
+  return `<div class="pan"><h2>🏹 Du warst der Jäger!</h2><p class="frage">Wen nimmst du mit ins Grab?</p>${zielButtons(R,(R.lebend||[]).filter(u=>u!==Z.uid),sel?[sel]:[])}
+   <button class="btn big coral ok-btn" data-a="jaegerOk" ${sel?'':'disabled'}>Abdrücken</button></div>`;
+ }
+ if(!j.fertig)return `<div class="pan bericht"><div class="hammer">🏹</div><h2>${n(j.uid)} war der Jäger</h2><p class="frage">… und legt ein letztes Mal an.</p>${avHTML(R.info[j.uid]).replace('class="av"','class="av" style="width:90px;height:90px;margin:8px auto;filter:grayscale(1)"')}</div>`;
+ return `<div class="pan bericht"><div class="hammer">💥</div><h2>${j.ziel?`${n(j.ziel)} wurde erschossen`:'Der Schuss ging daneben'}</h2>${j.ziel?totKarten(R,[j.ziel,...(j.kette||[])]):''}</div>`;
+}
+function rueckblick(R){
+ const b=R.bericht||{};const t=b.tote||[];
+ return `<div class="mehr">${t.length?`Heute Nacht starb: ${t.map(u=>esc(nameVon(R,u))).join(', ')}`:'Heute Nacht starb niemand.'}</div>`;
+}
+function inhaltTag(R,g){
+ const leb=(R.lebend||[]).filter(u=>!(R.weg||[]).includes(u));const b=R.bereit||[];const ich=b.includes(Z.uid);const lebt=(R.lebend||[]).includes(Z.uid);
+ return `<div class="pan"><h2>☀️ Dorfversammlung</h2>${rueckblick(R)}
+  <div class="rgrid" style="margin-top:10px">${leb.map(u=>{const inf=R.info[u]||{};const r=bekannteRolle(u);return `<div class="rg">${b.includes(u)?'<span class="mk">✋</span>':''}${avHTML(inf)}<span class="nm">${esc(inf.name)}</span><span class="rr">${(R.stumm||[]).includes(u)?'🤐 stumm':r&&u!==Z.uid?`${I.ROLLEN[r].emoji}`:u===Z.uid?'du':'&nbsp;'}</span></div>`}).join('')}</div>
+  ${lebt?`<button class="btn big${ich?' ghost':''}" data-a="bereit" ${ich?'disabled':''}>${ich?'✋ Bereit zur Abstimmung':'✋ Ich will abstimmen'}</button>`:''}
+  ${R.leiter===Z.uid?`<button class="btn block ghost" style="margin-top:10px" data-a="jetztAbstimmen">⏩ Diskussion beenden</button>`:''}
+  <div class="hinw">${b.length} / ${leb.length} wollen abstimmen. Abstimmung startet, wenn alle so weit sind oder die Zeit um ist.</div></div>`;
+}
+function inhaltAbstimmung(R,g){
+ const stich=R.phase==='stichwahl';const leb=R.lebend||[];const st=R.stimmen||{};
+ const darf=leb.includes(Z.uid)&&!(R.stumm||[]).includes(Z.uid);
+ const kand=stich?(R.kandidaten||[]):leb.filter(u=>u!==Z.uid);
+ const zahl=u=>Object.values(st).filter(x=>x===u).length;const wer=u=>Object.keys(st).filter(p=>st[p]===u);
+ const zeile=(u,inf,label)=>`<button class="wr${st[Z.uid]===u?' on':''}" data-a="stimme" data-v="${esc(u)}" ${darf?'':'disabled'}>${inf?avHTML(inf):'<span style="font-size:30px;width:40px;text-align:center">🤷</span>'}<div class="mid"><div class="t1">${label}</div><div class="wer">${wer(u).map(p=>avHTML(R.info[p])).join('')}</div></div><span class="n">${zahl(u)||''}</span></button>`;
+ return `<div class="pan"><h2>${stich?'⚖️ Stichwahl':'⚖️ Wer muss gehen?'}</h2><p class="frage">${darf?'Tippe an – die Stimmen sind offen für alle. Ändern geht bis zum Schluss.':(R.stumm||[]).includes(Z.uid)?'🤐 Dorftrottel dürfen nicht mehr abstimmen.':'👻 Tote stimmen nicht mit.'}</p>
+  <div class="wahl">${kand.map(u=>zeile(u,R.info[u],esc(nameVon(R,u))+((R.stumm||[]).includes(u)?' 🤐':''))).join('')}${zeile('niemand',null,'Niemand')}</div>
+  <div class="hinw">${Object.keys(st).length} / ${L.waehler({lebend:leb,stumm:R.stumm||[]}).length} haben abgestimmt</div></div>`;
+}
+function inhaltUrteil(R,g){
+ const u=R.urteil||{};const n=x=>esc(nameVon(R,x));const z=Object.entries(u.zaehlung||{}).sort((a,b)=>b[1]-a[1]);
+ const zl=z.length?`<div class="mehr" style="margin-top:8px">${z.map(([p,k])=>`${n(p)} ${k}`).join(' · ')}</div>`:'';
+ if(!u.ziel)return `<div class="pan urteil"><div class="hammer">⚖️</div><h2>${u.art==='gleichstand'?'Gleichstand!':'Keine Mehrheit'}</h2><p class="frage">Heute muss niemand gehen.</p>${zl}</div>`;
+ if(u.trottel)return `<div class="pan urteil trottel"><div class="hammer">🤪</div><h2>${n(u.ziel)} ist der Dorftrottel!</h2>${avHTML(R.info[u.ziel])}<p class="frage">Alle lachen und lassen ihn laufen – abstimmen darf er aber nie wieder.</p>${zl}</div>`;
+ return `<div class="pan urteil"><div class="hammer">🔨</div><h2>${n(u.ziel)} muss gehen</h2>${avHTML(R.info[u.ziel])}${u.rolle?`<div class="gross">${I.ROLLEN[u.rolle].emoji} ${esc(I.ROLLEN[u.rolle].name)}</div>`:''}
+  ${(u.kette||[]).length?`<p class="frage">💔 ${u.kette.map(n).join(', ')} stirbt vor Kummer.</p>`:''}${zl}</div>`;
+}
+/* Spielerleiste unten: lebend/tot, bekannte Rollen, Stimmen. */
+function zeichneLeiste(){
+ const R=Z.R;const c=$('#leiste');if(!R||!c)return;const g=Z.geheim||{};const st=R.stimmen||{};const abst=R.phase==='abstimmung'||R.phase==='stichwahl';
+ c.innerHTML=R.players.map(u=>{const inf=R.info[u]||{};const tot=R.status==='laeuft'&&!(R.lebend||[]).includes(u)&&R.phase!=='verteilen';const r=bekannteRolle(u);
+  const k=abst?Object.values(st).filter(x=>x===u).length:0;
+  return `<div class="sp${tot?' tot':''}${u===Z.uid?' ich':''}">${k?`<span class="st">${k}</span>`:''}${avHTML(inf)}${r&&u!==Z.uid?`<span class="rl">${I.ROLLEN[r].emoji}</span>`:''}<span class="mk">${(R.weg||[]).includes(u)?'🚪':tot?'💀':g.verliebt===u?'💘':(R.stumm||[]).includes(u)?'🤐':R.leiter===u?'🎙️':''}</span><span class="nm">${esc(inf.name)}</span></div>`}).join('');
+}
+function zeichneZeit(){
+ const R=Z.R;const t=$('#zeitT');if(!R||!t)return;const fg=document.querySelector('#zeit .fg');
+ const rest=Math.max(0,(R.phaseBis||0)-Date.now());const s=Math.ceil(rest/1000);const txt=s>=60?Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):String(s);
+ if(t.textContent!==txt)t.textContent=txt;if(fg)fg.style.strokeDashoffset=String(113.1*(1-rest/Math.max(1,R.phaseLaenge||rest||1)));
+ $('#zeit').classList.toggle('knapp',rest<10000);
+}
+/* Zeitleiste (Ende): verlauf = [{runde, wann, ev:[…]}] */
+function verlaufHTML(verlauf,nameFn){
+ const r=x=>(I.ROLLEN[x]||{}).name||x;const n=u=>esc(nameFn(u));
+ return `<div class="zl">${(verlauf||[]).map(a=>`<div class="ab ${a.wann==='nacht'?'n':'t'}"><h4>${a.wann==='nacht'?'🌙 Nacht':'☀️ Tag'} ${a.runde}</h4>${(a.ev||[]).map(e=>{const f=I.VERLAUF[e.art];if(!f)return'';const [ic,tx]=f(e,n,r);return `<div class="ev">${ic} ${tx}</div>`}).join('')}</div>`).join('')||'<div class="mehr">Keine Ereignisse.</div>'}</div>`;
+}
+function zeigeErgebnis(){
+ const R=Z.R;if(!R)return;Z.ergebnisFuer=R.id;
+ const erg=verbuche(R)||Z.letztesErg;Z.letztesErg=erg;renderTop();
+ const ich=(R.gewinner||[]).includes(Z.uid);
+ if(ich){confetti(140);Atmo.ton('sieg')}else Atmo.ton('verloren');
+ setzeDunkel(false);wach(false);Atmo.windAus();document.body.classList.remove('full');
+ const T={dorf:['🏘️','Das Dorf gewinnt!'],woelfe:['🐺','Die Werwölfe gewinnen!'],liebe:['💘','Das Liebespaar gewinnt!'],remis:['🕯️','Niemand hat überlebt']}[R.winner]||['🐺','Vorbei'];
+ const liebe=R.liebe||[];
+ Z.view={name:'ergebnis'};Z.scrollKey='ergebnis:'+R.id;$('#view').scrollTop=0;
+ $('#view').innerHTML=`<div class="res"><div class="bigem">${T[0]}</div><h1>${T[1]}</h1>
+  <p class="lead">${ich?'<b style="color:var(--gold)">Du hast gewonnen!</b>':'Diesmal nicht.'}${erg?` · +${fmt(erg.pts)} Hub-Punkte · <b style="color:var(--gold)">+${erg.coins} 🪙</b>`:''}</p>
+  <h2 class="sec">Alle Rollen</h2><div class="rgrid">${R.players.map(u=>{const r=(R.aufgedeckt||{})[u];const inf=R.info[u]||{};const tot=!(R.lebend||[]).includes(u);
+   return `<div class="rg${tot?' tot':''}${(R.gewinner||[]).includes(u)?' sieger':''}">${liebe.includes(u)?'<span class="mk">💘</span>':''}${avHTML(inf)}<span class="nm">${esc(inf.name)}</span><span class="rr">${r?`${I.ROLLEN[r].emoji} ${esc(I.ROLLEN[r].name)}`:'?'}${tot?' · 💀':''}</span></div>`}).join('')}</div>
+  <h2 class="sec">So lief die Partie</h2>${verlaufHTML(R.verlauf,u=>nameVon(R,u))}
+  <div class="acts"><button class="btn big" data-a="revanche">🔁 Nochmal mit allen</button><button class="btn ghost block" data-a="zumMenu">Zum Menü</button></div></div>`;
+}
+
+/* ----- Erzähler-Ansichten ----- */
+function erzWahl(liste,sel,aktion,mehrfach){
+ return `<div class="ziele">${liste.map(u=>`<button class="zb${(mehrfach?sel||[]:[sel]).includes(u)?' on':''}" data-a="${aktion}" data-v="${u}"><span class="av" style="display:grid;place-items:center;font-size:22px;background:rgba(255,255,255,.08)">${esc(eName(u).slice(0,1).toUpperCase())}</span><span class="nm">${esc(eName(u))}</span></button>`).join('')}</div>`;
+}
+function erzHTML(){
+ const E=Z.erz;if(!E)return VIEWS.loading();const z=E.zustand;
+ const kopf=(t,u)=>`<div class="skopf"><button class="ibtn" data-a="erzMenu" aria-label="Menü">‹</button><div class="phase"><b>${t}</b><small>${esc(u||'')}</small></div><button class="ibtn" data-a="erzVorlesen" aria-label="Nochmal vorlesen">🔊</button><button class="ibtn" data-a="erzUebersicht" aria-label="Alle Rollen">📋</button></div>`;
+ const rolleVon=u=>I.ROLLEN[z.rollen[u]]||{};
+ switch(E.schritt){
+ case'namen':return `${kopf('📖 Erzähler-Modus','Wer spielt mit?')}<div class="pan"><h2>Namen eintippen</h2><p class="frage">Alle außer dir (du moderierst). ${MIN_SPIELER}–${MAX_SPIELER} Spieler.</p>
+  <form class="crow" id="nameForm"><input id="nameIn" class="inp" maxlength="16" autocomplete="off" placeholder="Name …" aria-label="Name"><button class="sendb" aria-label="Hinzufügen">＋</button></form>
+  <div class="namen">${E.namen.map((x,i)=>`<div class="row"><b style="flex:1">${i+1}. ${esc(x)}</b><button class="btn small ghost" data-a="nameWeg" data-v="${i}" aria-label="Entfernen">✕</button></div>`).join('')||'<div class="mehr">Noch niemand.</div>'}</div>
+  <button class="btn big" data-a="erzZuRollen" ${E.namen.length<MIN_SPIELER||E.namen.length>MAX_SPIELER?'disabled':''}>${E.namen.length<MIN_SPIELER?`Noch ${MIN_SPIELER-E.namen.length} Namen`:'Weiter zu den Rollen'}</button></div>`;
+ case'rollen':return `${kopf('📖 Rollen','Zusammenstellung')}<div class="pan">${rollenEditor(E.rollen,E.auto,E.namen.length,true,'erz')}
+  <button class="optrow" data-a="erzEinst" data-k="stichwahl"><span>⚖️ Gleichstand<small>${E.einst.stichwahl?'Stichwahl':'niemand wird verbannt'}</small></span><span class="tag go">${E.einst.stichwahl?'Stichwahl':'niemand'}</span></button>
+  <button class="optrow" data-a="erzEinst" data-k="enthuellen"><span>🃏 Rolle beim Tod zeigen</span><span class="tag${E.einst.enthuellen?' go':''}">${E.einst.enthuellen?'an':'aus'}</span></button>
+  <div class="lbl">Diskussion</div><div class="seg">${[120,180,300,420].map(s=>`<button class="${E.einst.diskussion===s?'on':''}" data-a="erzDisk" data-v="${s}">${s/60} Min</button>`).join('')}</div>
+  <button class="btn big" data-a="erzStart">🃏 Rollen verteilen</button><button class="btn block ghost" style="margin-top:10px" data-a="erzZuNamen">‹ Namen ändern</button></div>`;
+ case'verteilen':{
+  const ids=Object.keys(E.info);if(E.verteil>=ids.length)return `${kopf('🃏 Alle haben ihre Rolle','')}<div class="pan bericht"><div class="gross">🌘</div><h2>Alle kennen ihre Rolle</h2><p class="frage">Leg das Handy vor dich. Ab jetzt spricht das Handy – du tippst nur, was die Rollen dir zeigen.</p><button class="btn big" data-a="erzNacht1">🌙 Die erste Nacht beginnt</button></div>`;
+  const u=ids[E.verteil];
+  return `${kopf('🃏 Rollen verteilen',`${E.verteil+1} von ${ids.length}`)}<div class="pan"><h2>Gib das Handy an</h2><div class="gross">${esc(eName(u))}</div><p class="frage">Nur ${esc(eName(u))} schaut: Karte gedrückt halten.</p>
+   ${halteKarte(z.rollen[u],z.rollen[u]==='werwolf'?`<div class="xtra">🐺 Rudel: ${L.rudel(z).filter(x=>x!==u).map(eName).map(esc).join(', ')||'nur du'}</div>`:'')}
+   <button class="btn big" data-a="erzVerteilWeiter" ${E.gesehen?'':'disabled'}>${E.gesehen?'Gesehen – weitergeben':'Erst Karte ansehen'}</button></div>`;}
+ case'nacht':return kopf(`🌙 Nacht ${z.runde}`,`Schritt ${E.si+1} von ${E.schritte.length-1}`)+erzNachtSchritt(E,z);
+ case'morgen':{const t=E.bericht.tote;return `${kopf(`🌅 Morgen ${z.runde}`,'Das Dorf erwacht')}<div class="pan bericht"><div class="glocke">🔔</div><h2>${t.length?'Heute Nacht starb':'Niemand ist gestorben!'}</h2>
+  <div class="tote">${t.map((u,i)=>`<div class="totk" style="--i:${i}"><span class="av" style="display:grid;place-items:center;font-size:34px;background:#333">${esc(eName(u).slice(0,1))}</span><b>${esc(eName(u))}</b><span class="stempel">TOT</span>${E.einst.enthuellen?`<span class="rlb">${rolleVon(u).emoji} ${esc(rolleVon(u).name)}</span>`:''}</div>`).join('')}</div>
+  <p class="hinw">Moderator: Nur vorlesen, was hier steht. Todesursachen verrätst du nicht.</p><button class="btn big" data-a="erzNachTod">Weiter</button></div>`}
+ case'jaeger':{const j=E.jaeger;
+  if(E.jaegerFertig)return `${kopf('🏹 Der Jäger','')}<div class="pan bericht"><div class="hammer">💥</div><h2>${E.jaegerTote.length?`${esc(eName(E.jaegerTote[0]))} wurde erschossen`:'Daneben!'}</h2>${E.jaegerTote.length>1?`<p class="frage">💔 ${E.jaegerTote.slice(1).map(eName).map(esc).join(', ')} stirbt vor Kummer.</p>`:''}${E.einst.enthuellen&&E.jaegerTote.length?`<p class="frage">${E.jaegerTote.map(u=>`${esc(eName(u))}: ${rolleVon(u).emoji} ${esc(rolleVon(u).name)}`).join('<br>')}</p>`:''}<button class="btn big" data-a="erzNachTod">Weiter</button></div>`;
+  return `${kopf('🏹 Der Jäger','')}<div class="pan"><h2>${esc(eName(j))} war der Jäger</h2><p class="frage">Wen nimmt er mit? Tippe, auf wen er zeigt.</p>${erzWahl(z.lebend.filter(u=>u!==j),E.jaegerZiel,'erzJaegerWahl')}
+   <button class="btn big coral" data-a="erzJaegerOk" ${E.jaegerZiel?'':'disabled'}>Abdrücken</button><button class="btn block ghost" style="margin-top:10px" data-a="erzJaegerDaneben">Er will niemanden mitnehmen</button></div>`;}
+ case'tag':{const rest=E.timerRest!=null?E.timerRest:Math.max(0,E.timerBis-Date.now());const s=Math.ceil(rest/1000);
+  return `${kopf(`☀️ Tag ${z.runde}`,'Diskussion')}<div class="pan"><h2>Dorfversammlung</h2><div class="timer${s<=15?' knapp':''}" id="erzTimer">${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}</div>
+   <div class="acts" style="grid-template-columns:1fr 1fr"><button class="btn small ghost" data-a="erzPause">${E.timerRest!=null?'▶️ Weiter':'⏸️ Pause'}</button><button class="btn small ghost" data-a="erzPlus">+1 Minute</button></div>
+   <div class="mehr" style="margin-top:10px">Noch im Spiel: ${z.lebend.map(u=>esc(eName(u))+(z.stumm.includes(u)?' 🤐':'')).join(', ')}</div>
+   <button class="btn big" data-a="erzZurAbstimmung">⚖️ Zur Abstimmung</button></div>`;}
+ case'abstimmung':case'stichwahl':{const stich=E.schritt==='stichwahl';const kand=stich?E.kandidaten:z.lebend;const gl=E.gleichMarkierung;
+  return `${kopf(stich?'⚖️ Stichwahl':'⚖️ Abstimmung','Alle zeigen gleichzeitig auf jemanden')}<div class="pan"><h2>${gl?'Wer hat gleich viele Stimmen?':stich?'Wer verliert die Stichwahl?':'Wer hat die meisten Stimmen?'}</h2>
+   <p class="frage">${z.stumm.length?`🤐 ${z.stumm.map(eName).map(esc).join(', ')} darf nicht mitstimmen. `:''}${gl?'Tippe alle an, die gleichauf liegen.':'Zählt laut, dann tippe die Person an.'}</p>
+   ${gl?erzWahl(kand,E.gleichSel||[],'erzGleichWahl',true):erzWahl(kand,E.auswahl,'erzWahlTipp')}
+   ${gl?`<button class="btn big" data-a="erzStichwahlStart" ${(E.gleichSel||[]).length>=2?'':'disabled'}>Stichwahl starten</button>`:`<button class="btn big coral" data-a="erzUrteil" ${E.auswahl?'':'disabled'}>${E.auswahl?`${esc(eName(E.auswahl))} verbannen`:'Erst jemanden antippen'}</button>
+   <div class="acts" style="grid-template-columns:1fr 1fr"><button class="btn small ghost" data-a="erzGleichstand">${stich?'Wieder Gleichstand':'Gleichstand'}</button><button class="btn small ghost" data-a="erzNiemand">Niemand</button></div>`}</div>`;}
+ case'urteil':{const u=E.urteil;
+  if(!u.ziel)return `${kopf('⚖️ Urteil','')}<div class="pan urteil"><div class="hammer">⚖️</div><h2>Heute muss niemand gehen</h2><button class="btn big" data-a="erzNachTod">🌙 Weiter</button></div>`;
+  return `${kopf('⚖️ Urteil','')}<div class="pan urteil${u.trottel?' trottel':''}"><div class="hammer">${u.trottel?'🤪':'🔨'}</div><h2>${u.trottel?`${esc(eName(u.ziel))} ist der Dorftrottel!`:`${esc(eName(u.ziel))} muss gehen`}</h2>
+   ${u.trottel?'<p class="frage">Er bleibt im Spiel, darf aber nie wieder abstimmen.</p>':E.einst.enthuellen?`<div class="gross">${rolleVon(u.ziel).emoji} ${esc(rolleVon(u.ziel).name)}</div>`:''}
+   ${(u.kette||[]).length?`<p class="frage">💔 ${u.kette.map(eName).map(esc).join(', ')} stirbt vor Kummer.</p>`:''}<button class="btn big" data-a="erzNachTod">Weiter</button></div>`;}
+ case'ende':{const s=E.sieg;const gew=L.gewinner(z,s);const T={dorf:['🏘️','Das Dorf gewinnt!'],woelfe:['🐺','Die Werwölfe gewinnen!'],liebe:['💘','Das Liebespaar gewinnt!'],remis:['🕯️','Niemand hat überlebt']}[s]||['🐺','Vorbei'];
+  return `<div class="res"><div class="bigem">${T[0]}</div><h1>${T[1]}</h1><p class="lead">Erzähler-Partie · ohne Münzen</p>
+   <h2 class="sec">Alle Rollen</h2><div class="rgrid">${Object.keys(E.info).map(u=>{const r=rolleVon(u);const tot=!z.lebend.includes(u);return `<div class="rg${tot?' tot':''}${gew.includes(u)?' sieger':''}">${(z.liebe||[]).includes(u)?'<span class="mk">💘</span>':''}<span class="av" style="display:grid;place-items:center;font-size:20px;background:rgba(255,255,255,.08)">${r.emoji}</span><span class="nm">${esc(eName(u))}</span><span class="rr">${esc(r.name)}${tot?' · 💀':''}</span></div>`}).join('')}</div>
+   <h2 class="sec">So lief die Partie</h2>${verlaufHTML(E.verlauf,eName)}
+   <div class="acts"><button class="btn big" data-a="erzNochmal">🔁 Nochmal mit denselben Namen</button><button class="btn ghost block" data-a="erzBeenden">Zum Menü</button></div></div>`;}
+ }
+ return'';
+}
+/* Ein Schritt der Erzähler-Nacht: Text für den Moderator + Eingabe. */
+function erzNachtSchritt(E,z){
+ const st=erzSchritt();const n=E.nacht;const rolle=ROLLE_VON_SCHRITT[st];
+ const halter=rolle?L.mitRolle(z,rolle,true):[];const tot=rolle&&!halter.length;
+ const ansage=st==='einschlafen'?I.ANSAGEN.e_einschlafen[0]:I.ANSAGEN['e_'+st]?I.ANSAGEN['e_'+st][0]:'';
+ let body='';
+ if(tot)body=`<div class="pan" style="background:rgba(0,0,0,.3);text-align:center"><b>💀 ${esc(SCHRITT_NAME[st])} ist nicht mehr dabei.</b><div class="hinw">Trotzdem kurz warten, damit niemand etwas merkt – dann Weiter.</div></div>`;
+ else switch(st){
+  case'einschlafen':body='<p class="frage">Warte, bis alle die Augen zu haben.</p>';break;
+  case'amor':body=`<p class="frage">Amor zeigt auf zwei Spieler (auch sich selbst).</p>${erzWahl(z.lebend,n.amor||[],'erzAmor',true)}`;break;
+  case'verliebte':{const p=n.amor||[];body=p.length===2?`<p class="frage">Tippe <b>${esc(eName(p[0]))}</b> und <b>${esc(eName(p[1]))}</b> an die Schulter. Sie öffnen kurz die Augen.</p>`:'<p class="frage">(Kein Liebespaar.)</p>';break}
+  case'beschuetzer':body=`<p class="frage">Wen schützt er?${z.schutzLetzter?` (Nicht nochmal ${esc(eName(z.schutzLetzter))}.)`:''}</p>${erzWahl(L.ziele(z,halter[0],'beschuetzer'),n.schutz,'erzSetze" data-k="schutz')}`;break;
+  case'schlafwandler':body=`<p class="frage">In welches Haus wandelt er?</p>${erzWahl(L.ziele(z,halter[0],'schlafwandler'),n.schlafwandel,'erzSetze" data-k="schlafwandel')}`;break;
+  case'seherin':body=`<p class="frage">Auf wen zeigt die Seherin?</p>${n.seher?`<div class="pan" style="text-align:center;background:rgba(0,0,0,.3)"><div class="mehr">Zeig der Seherin den Bildschirm:</div><div class="gross">${esc(eName(n.seher))}</div>${karteHTML(z.rollen[n.seher],{klein:true})}</div>`:erzWahl(L.ziele(z,halter[0],'seherin'),n.seher,'erzSetze" data-k="seher')}`;break;
+  case'nachtwaechter':body=`<p class="frage">Welches Haus beobachtet er?</p>${n.waechter?`<div class="pan" style="text-align:center;background:rgba(0,0,0,.3)"><div class="mehr">Zeig dem Nachtwächter:</div><div class="gross">${esc(eName(n.waechter))}</div><b>${esc(I.WAECHTER_ERGEBNIS[L.licht(z,n.waechter,{schlafwandel:n.schlafwandel})])}</b></div>`:erzWahl(L.ziele(z,halter[0],'nachtwaechter'),n.waechter,'erzSetze" data-k="waechter')}`;break;
+  case'woelfe':body=`<p class="frage">Die Wölfe (${L.rudel(z).filter(u=>z.lebend.includes(u)).map(eName).map(esc).join(', ')}) zeigen still auf ihr Opfer.</p>${erzWahl(L.ziele(z,halter[0],'woelfe'),n.wolfZiel,'erzSetze" data-k="wolfZiel')}`;break;
+  case'hexe':{const hx=halter[0];const o=n.wolfZiel;body=`<p class="frage">Zeig der Hexe das Opfer – sie zeigt dir, was sie tut.</p><div class="pan" style="text-align:center;background:rgba(0,0,0,.3);margin-bottom:10px">${o?`Opfer der Wölfe: <b>${esc(eName(o))}</b>`:'Die Wölfe hatten kein Opfer.'}</div>
+   <button class="trank${n.heil?' on':''}" data-a="erzHeil" ${z.traenke.heil&&o?'':'disabled'}><span class="em">🧪</span><span>${z.traenke.heil?'Heiltrank benutzen':'Heiltrank verbraucht'}</span></button>
+   ${z.traenke.gift?`<div class="mehr" style="margin:4px 0 8px">☠️ Gifttrank auf … (nochmal tippen = abwählen)</div>${erzWahl(L.ziele(z,hx,'gift'),n.gift,'erzSetze" data-k="gift')}`:'<div class="mehr">☠️ Gifttrank verbraucht</div>'}`;break}
+ }
+ return `<div class="pan"><h2>${st==='einschlafen'?'Das Dorf schläft ein':st==='verliebte'?'Die Verliebten':esc(SCHRITT_NAME[st]||'')}</h2><div class="mehr" style="margin-bottom:10px">🗣️ „${esc(ansage)}“</div>${body}
+  <button class="btn big" data-a="erzSchrittWeiter">${E.schritte[E.si+1]==='aufwachen'?'🌅 Das Dorf erwacht':'Weiter'}</button></div>`;
+}
+/* Erzähler: Diskussions-Timer jede Sekunde neu zeichnen. */
+setInterval(()=>{const E=Z.erz;if(Z.view.name!=='erz'||!E||E.schritt!=='tag'||E.timerRest!=null)return;const el=$('#erzTimer');if(!el)return;const s=Math.ceil(Math.max(0,E.timerBis-Date.now())/1000);
+ el.textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;el.classList.toggle('knapp',s<=15);if(s===0&&!E.timerGong){E.timerGong=true;Atmo.glocke(1);Sprache.sprich('Die Zeit ist um.')}},1000);
+
+/* ---------- 12. Aktionen ---------- */
+const A={
+ neuerRaum(){raumAnlegen([])},
+ beitreten(ds){beitreten(ds.v)},
+ oeffne(ds){oeffneRaum(ds.v)},
+ einladen(ds){Z.ref.update({invited:FV().arrayUnion(ds.v),updatedAt:Date.now()}).then(()=>{toast('Eingeladen!');if(DEMO)setTimeout(()=>beitreten(Z.R.id,ds.v,Z.profiles[ds.v]),1200)}).catch(()=>toast('Einladen hat nicht geklappt.'))},
+ async teilen(){const i=$('#invUrl');const url=i?i.value:location.href;const R=Z.R;
+  try{if(navigator.share){await navigator.share({title:'Nachtclash',text:`Komm ins Dorf! Code ${R?R.code:''}`,url});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(url);toast('Link kopiert')}catch(e){if(i){i.select();toast('Link markiert – jetzt kopieren')}}},
+ einst(ds){const R=Z.R;if(!R||R.host!==Z.uid)return;Z.ref.update({[`einst.${ds.k}`]:+ds.v,updatedAt:Date.now()})},
+ einstTog(ds){const R=Z.R;if(!R||R.host!==Z.uid)return;Z.ref.update({[`einst.${ds.k}`]:!R.einst[ds.k],updatedAt:Date.now()})},
+ rollenAuto(ds){
+  if(ds.o==='erz'){const E=Z.erz;E.rollen=E.auto?L.vorschlag(E.namen.length):E.rollen;E.auto=!E.auto;erzSpeichern();render();return}
+  const R=Z.R;if(!R||R.host!==Z.uid)return;const auto=!R.einst.auto;Z.ref.update({'einst.auto':auto,'einst.rollen':auto?R.einst.rollen:L.vorschlag(R.players.length),updatedAt:Date.now()})},
+ rolle(ds){
+  const d=+ds.d,r=ds.r;const neu=(alt,auto,n)=>{const x={...(auto?L.vorschlag(n):alt)};x[r]=Math.max(0,Math.min(L.REGELN[r].max,(x[r]|0)+d));return x};
+  if(ds.o==='erz'){const E=Z.erz;E.rollen=neu(E.rollen,E.auto,E.namen.length);E.auto=false;erzSpeichern();render();return}
+  const R=Z.R;if(!R||R.host!==Z.uid)return;Z.ref.update({'einst.rollen':neu(R.einst.rollen,R.einst.auto,R.players.length),'einst.auto':false,updatedAt:Date.now()})},
+ starten(){starten()},
+ regeln(){rollenUebersicht()},
+ bereit(){bereit()},
+ waehle(ds){const R=Z.R;if(!R)return;Atmo.ton('wahl');
+  if(R.phase==='jaeger'){const k=R.jaeger.schluessel;Z.auswahl[k]={ziel:ds.v};zeichneSpiel();return}
+  const key=R.phase+R.runde;const z=meinZustand();const auf=L.aufgabe(z,Z.uid,R.phase);const s={...(Z.auswahl[key]||{})};
+  if(auf==='amor'){let a=(s.amor||[]).slice();a=a.includes(ds.v)?a.filter(x=>x!==ds.v):[...a,ds.v].slice(-2);s.amor=a}
+  else if(auf==='hexe')s.gift=s.gift===ds.v?null:ds.v;
+  else s.ziel=ds.v;
+  Z.auswahl[key]=s;zeichneSpiel()},
+ traum(ds){const R=Z.R;const key=R.phase+R.runde;Z.auswahl[key]={traum:ds.v};Atmo.ton('wahl');zeichneSpiel()},
+ heil(){const R=Z.R;const key=R.phase+R.runde;const s={...(Z.auswahl[key]||{})};s.heil=!s.heil;Z.auswahl[key]=s;zeichneSpiel()},
+ nachtOk(ds){const R=Z.R;const key=R.phase+R.runde;const s=Z.auswahl[key]||{};const auf=ds.v;
+  const d=auf==='amor'?{amor:s.amor||[]}:auf==='hexe'?{heil:!!s.heil,gift:s.gift||null}:auf==='traum'?{traum:s.traum||null}:{ziel:s.ziel||null};
+  sendeAktion(key,d)},
+ aendern(ds){Z.aendern[ds.v]=true;zeichneSpiel()},
+ jaegerOk(){const R=Z.R;const k=R.jaeger.schluessel;const s=Z.auswahl[k]||{};if(s.ziel)sendeAktion(k,{ziel:s.ziel})},
+ stimme(ds){stimme(ds.v)},
+ jetztAbstimmen(){jetztAbstimmen()},
+ meineRolle(){const R=Z.R,g=Z.geheim||{};if(!g.rolle){toast('Du hast noch keine Rolle.');return}
+  const nz=notizKarte(R,g);openOverlay(`<h3>Deine Rolle</h3>${halteKarte(g.rolle,rollenExtra(R,g))}${nz?`<div style="margin-top:14px">${nz}</div>`:''}<div class="acts"><button class="btn ghost block" data-a="closeOvl">Zuklappen</button></div>`)},
+ spielMenu(){openOverlay(`<h3>Menü</h3><div class="acts">
+  <button class="btn block" data-a="closeOvl">Weiterspielen</button>
+  <button class="btn ghost block" data-a="togTon">🔊 Ton ${tonAn()?'aus':'an'}</button>
+  <button class="btn ghost block" data-a="togStimme">🗣️ Sprachansage ${stimmeAn()?'aus':'an'}</button>
+  <button class="btn ghost block" data-a="regeln">📜 Alle Rollen</button>
+  <button class="btn coral block" data-a="verlassenFrage">Dorf verlassen</button></div>`)},
+ togTon(){LS.set(KEY('ton'),!tonAn());if(!tonAn())Atmo.windAus();closeOverlay();if(Z.view.name==='menu')render();toast(tonAn()?'🔊 Ton an':'🔇 Ton aus')},
+ togStimme(){LS.set(KEY('stimme'),!stimmeAn());if(!stimmeAn())Sprache.stopp();closeOverlay();if(Z.view.name==='menu')render();toast(stimmeAn()?'🗣️ Sprachansage an (nur am Handy der Spielleitung)':'Sprachansage aus')},
+ verlassenFrage(){const R=Z.R;openOverlay(`<h3>Dorf verlassen?</h3><p>${R&&R.status==='laeuft'?'Du scheidest aus, die anderen spielen weiter. Für diese Partie bekommst du nichts.':'Du kannst über den Code wieder rein, solange der Raum offen ist.'}</p><div class="acts"><button class="btn coral block" data-a="verlassen">Verlassen</button><button class="btn ghost block" data-a="closeOvl">Bleiben</button></div>`)},
+ verlassen(){raumVerlassen()},
+ zumMenu(){closeOverlay();verlasseRaum()},
+ revanche(){const R=Z.R;const andere=R?R.players.filter(p=>p!==Z.uid):[];verlasseRaum(true);raumAnlegen(andere).then(id=>{if(DEMO&&id)andere.filter(p=>p.startsWith('bot')).forEach((b,i)=>setTimeout(()=>beitreten(id,b,Z.profiles[b]),400*(i+1)))})},
+ closeOvl(){closeOverlay()},
+ ovlBg(ds,el,e){if(e.target===el)closeOverlay()},
+ /* Erzähler */
+ erzaehler(){if(!Z.erz||Z.erz.schritt==='ende')Z.erz=erzNeu();else if(Z.erz.schritt!=='namen'&&Z.erz.schritt!=='rollen'){A.erzWeiterspielen();return}setzeZeit('abend');go({name:'erz'})},
+ erzWeiterspielen(){setzeZeit(Z.erz.schritt==='nacht'?'nacht':Z.erz.schritt==='morgen'?'morgen':'tag');go({name:'erz'})},
+ nameWeg(ds){Z.erz.namen.splice(+ds.v,1);erzSpeichern();render()},
+ erzZuRollen(){const E=Z.erz;if(E.auto)E.rollen=L.vorschlag(E.namen.length);erzGo('rollen')},
+ erzZuNamen(){erzGo('namen')},
+ erzEinst(ds){Z.erz.einst[ds.k]=!Z.erz.einst[ds.k];erzSpeichern();render()},
+ erzDisk(ds){Z.erz.einst.diskussion=+ds.v;erzSpeichern();render()},
+ erzStart(){erzStart()},
+ erzVerteilWeiter(){const E=Z.erz;E.verteil++;E.gesehen=false;erzSpeichern();render()},
+ erzNacht1(){erzNachtStart(1)},
+ erzSchrittWeiter(){erzWeiter()},
+ erzAmor(ds){const n=Z.erz.nacht;let a=(n.amor||[]).slice();a=a.includes(ds.v)?a.filter(x=>x!==ds.v):[...a,ds.v].slice(-2);n.amor=a;erzSpeichern();render()},
+ erzSetze(ds){const n=Z.erz.nacht;n[ds.k]=n[ds.k]===ds.v&&ds.k==='gift'?null:ds.v;erzSpeichern();render();if(ds.k==='seher'||ds.k==='waechter')vib(20)},
+ erzHeil(){const n=Z.erz.nacht;n.heil=!n.heil;erzSpeichern();render()},
+ erzNachTod(){erzNachTod()},
+ erzJaegerWahl(ds){Z.erz.jaegerZiel=ds.v;erzSpeichern();render()},
+ erzJaegerOk(){erzJaegerSchiessen()},
+ erzJaegerDaneben(){Z.erz.jaegerZiel=null;erzJaegerSchiessen()},
+ erzPause(){const E=Z.erz;if(E.timerRest!=null){E.timerBis=Date.now()+E.timerRest;E.timerRest=null}else E.timerRest=Math.max(0,E.timerBis-Date.now());erzSpeichern();render()},
+ erzPlus(){const E=Z.erz;if(E.timerRest!=null)E.timerRest+=60000;else E.timerBis=Math.max(E.timerBis,Date.now())+60000;E.timerGong=false;erzSpeichern();render()},
+ erzZurAbstimmung(){erzGo('abstimmung',{auswahl:null,gleichMarkierung:false,gleichSel:[],kandidaten:[]})},
+ erzWahlTipp(ds){Z.erz.auswahl=ds.v;erzSpeichern();render()},
+ erzUrteil(){erzHinrichten(Z.erz.auswahl)},
+ erzNiemand(){erzHinrichten(null)},
+ erzGleichstand(){const E=Z.erz;if(E.schritt==='stichwahl'||!E.einst.stichwahl){erzHinrichten(null);return}E.gleichMarkierung=true;E.gleichSel=[];erzSpeichern();render()},
+ erzGleichWahl(ds){const E=Z.erz;const s=E.gleichSel||[];E.gleichSel=s.includes(ds.v)?s.filter(x=>x!==ds.v):[...s,ds.v];erzSpeichern();render()},
+ erzStichwahlStart(){const E=Z.erz;erzGo('stichwahl',{kandidaten:E.gleichSel.slice(),auswahl:null,gleichMarkierung:false,gleichSel:[]})},
+ erzVorlesen(){Sprache.stopp();erzAnsage()},
+ erzUebersicht(){const E=Z.erz;if(!E.zustand){rollenUebersicht();return}const z=E.zustand;
+  openOverlay(`<h3>Nur für dich, Erzähler</h3><div class="rgrid" style="max-height:55svh;overflow:auto">${Object.keys(E.info).map(u=>{const r=I.ROLLEN[z.rollen[u]];const tot=!z.lebend.includes(u);return `<div class="rg${tot?' tot':''}">${(z.liebe||[]).includes(u)?'<span class="mk">💘</span>':''}<span class="av" style="display:grid;place-items:center;font-size:20px;background:rgba(255,255,255,.08)">${r.emoji}</span><span class="nm">${esc(eName(u))}</span><span class="rr">${esc(r.name)}${tot?' · 💀':''}${z.stumm.includes(u)?' · 🤐':''}</span></div>`}).join('')}</div>
+   <p>🧪 Heiltrank ${z.traenke.heil?'✔':'✘'} · ☠️ Gift ${z.traenke.gift?'✔':'✘'}</p><div class="acts"><button class="btn ghost block" data-a="closeOvl">Zuklappen</button></div>`)},
+ erzMenu(){openOverlay(`<h3>Erzähler-Menü</h3><div class="acts"><button class="btn block" data-a="closeOvl">Weiter</button><button class="btn ghost block" data-a="togTon">🔊 Ton ${tonAn()?'aus':'an'}</button><button class="btn ghost block" data-a="togStimme">🗣️ Sprachansage ${stimmeAn()?'aus':'an'}</button><button class="btn ghost block" data-a="regeln">📜 Alle Rollen</button><button class="btn ghost block" data-a="erzPausieren">Zum Menü (Partie bleibt gespeichert)</button><button class="btn coral block" data-a="erzBeenden">Partie beenden</button></div>`)},
+ erzPausieren(){closeOverlay();Sprache.stopp();Atmo.windAus();setzeZeit('nacht');go({name:'menu'})},
+ erzBeenden(){closeOverlay();Sprache.stopp();Atmo.windAus();Z.erz=null;LS.set(KEY('erz'),null);setzeZeit('nacht');go({name:'menu'})},
+ erzNochmal(){const namen=Z.erz.namen.slice();const einst={...Z.erz.einst};Z.erz={...erzNeu(),namen,einst};Z.erz.rollen=L.vorschlag(namen.length);erzGo('rollen')}
+};
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(!el||el.disabled)return;const f=A[el.dataset.a];if(f)f(el.dataset,el,e)});
+document.addEventListener('submit',e=>{const id=e.target.id;
+ if(id==='codeForm'){e.preventDefault();mitCode($('#codeIn').value);return}
+ if(id==='nameForm'){e.preventDefault();const i=$('#nameIn');const v=i.value.trim().slice(0,16);if(!v)return;const E=Z.erz;
+  if(E.namen.length>=MAX_SPIELER){toast(`Höchstens ${MAX_SPIELER} Spieler.`);return}if(E.namen.some(x=>x.toLowerCase()===v.toLowerCase())){toast('Den Namen gibt es schon.');return}
+  E.namen.push(v);i.value='';erzSpeichern();render();const j=$('#nameIn');j&&j.focus()}
+});
+/* Gedrückt halten zum Ansehen (Rollenkarten). */
+document.addEventListener('pointerdown',e=>{const h=e.target.closest('.halte');if(!h)return;e.preventDefault();h.classList.add('offen');Z.haelt=true;vib(12);if(Z.erz&&Z.view.name==='erz'&&Z.erz.schritt==='verteilen'&&!Z.erz.gesehen){Z.erz.gesehen=true;erzSpeichern();Z.erzNeuZeichnen=true}});
+/* Loslassen: Karte zu. Erst jetzt neu zeichnen (sonst klappt die Karte unter dem Finger zu). */
+function loslassen(){if(!Z.haelt)return;Z.haelt=false;$$('.halte.offen').forEach(h=>h.classList.remove('offen'));if(Z.renderWartet){Z.renderWartet=false;zeichneSpiel()}if(Z.erzNeuZeichnen){Z.erzNeuZeichnen=false;render()}}
+['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,loslassen));
+document.addEventListener('contextmenu',e=>{if(e.target.closest('.halte'))e.preventDefault()});
+document.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&e.target.classList&&e.target.classList.contains('halte')){e.preventDefault();e.target.classList.add('offen');Z.haelt=true}});
+document.addEventListener('keyup',e=>{if((e.key===' '||e.key==='Enter')&&e.target.classList&&e.target.classList.contains('halte'))loslassen()});
+
+/* ---------- 13. Start ---------- */
+async function boot(){
+ szeneBauen();setzeZeit('nacht');
+ const c=LS.get(PROFILE_KEY,null);Z.me=c&&c.name?c:null;Z.erz=LS.get(KEY('erz'),null);render();
+ if(DEMO){Z.online=true;Z.fs=DemoDB();Z.uid='ich';if(!Z.me)Z.me={name:'Du',avatar:DEFAULT_AV};demoProfile()}
+ else{
+  const fb=await HubFirebase.start();
+  if(fb){Z.online=true;Z.fs=fb.fs;Z.uid=fb.uid;
+   try{const s=await Z.fs.doc('profiles/'+Z.uid).get();if(s.exists&&s.data().name)Z.me={...(Z.me||{}),...s.data()}}catch(e){}
+   Z.fs.collection('profiles').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());Z.profiles=m;if(Z.view.name==='menu'||Z.view.name==='raum')render()},()=>{});
+   Z.pres=HubFirebase.presence(Z.fs,Z.uid,ids=>{Z.onlineIds=ids;if(Z.view.name==='menu'||Z.view.name==='raum')render();else renderTop()});presSteuern();
+  }
+ }
+ await ladeStand();
+ if(Z.online){
+  DB().collection(PFAD).where('players','array-contains',Z.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});Z.myGames=m;if(Z.view.name==='menu')render()},()=>{});
+  if(!DEMO)DB().collection(PFAD).where('invited','array-contains',Z.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});
+   for(const r of Object.values(m))if(!Z.invites[r.id]&&r.status==='lobby'&&!r.players.includes(Z.uid)&&Date.now()-(r.createdAt||0)<3600e3){const h=r.info[r.host]||{};toast(`${h.name} lädt dich zu Nachtclash ein!`,{av:h.avatar,ms:7000})}
+   Z.invites=m;if(Z.view.name==='menu')render()},()=>{});
+ }
+ const h=(location.hash||'').replace(/^#/,'');
+ if(h.startsWith('tisch-')&&Z.online&&!DEMO){try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  const id=h.slice(6);if(/^[a-z0-9]{6,40}$/i.test(id)){const s=await DB().doc(`${PFAD}/${id}`).get().catch(()=>null);
+   if(s&&s.exists&&s.data().players.includes(Z.uid)){oeffneRaum(id);return}go({name:'menu'});beitreten(id);return}}
+ go({name:'menu'});
+}
+boot();
+</script>
+</body>
+</html>
