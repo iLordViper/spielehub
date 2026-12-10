@@ -442,7 +442,9 @@ let AC=null;function ton(art){if(!LS.get(KEY('ton'),true))return;try{AC=AC||new(
 }catch(e){}}
 
 /* ---------- 7. Ansichten ---------- */
-function go(v){P.view=v;render()}
+/* Online-Liste nur in Menü/Warteraum mitlesen (spart Datenbank-Lesezugriffe, siehe shared/firebase.js). */
+function presSteuern(){if(P.pres)(P.view.name==='menu'||P.view.name==='raum'?P.pres.resume():P.pres.pause())}
+function go(v){P.view=v;presSteuern();render()}
 function render(){
  const n=P.view.name;document.body.classList.toggle('full',n==='spiel');renderTop();
  if(n==='spiel'){$('#view').innerHTML=spielGeruest();feldBauen();zeichneKopf();zeichneChips();setHinweis(kannSchiessen()?'Ziehen und loslassen':((P.runde.fertig[P.runde.ich]||[])[P.runde.loch]?'Warte auf die anderen …':''));return}
@@ -568,7 +570,7 @@ async function boot(){
  if(fb){P.online=true;P.fs=fb.fs;P.uid=fb.uid;
   try{const s=await P.fs.doc('profiles/'+P.uid).get();if(s.exists&&s.data().name)P.me={...(P.me||{}),...s.data()}}catch(e){}
   P.fs.collection('profiles').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());P.profiles=m;if(P.view.name==='menu'||P.view.name==='raum')render()},()=>{});
-  HubFirebase.presence(P.fs,P.uid,ids=>{P.onlineIds=ids;if(P.view.name==='menu'||P.view.name==='raum')render();else renderTop()});
+  P.pres=HubFirebase.presence(P.fs,P.uid,ids=>{P.onlineIds=ids;if(P.view.name==='menu'||P.view.name==='raum')render();else renderTop()});presSteuern();
  }
  await ladeStand();
  if(P.online){
