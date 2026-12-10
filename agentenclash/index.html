@@ -1,0 +1,1048 @@
+<!doctype html>
+<html lang="de">
+<head>
+<!-- ==========================================================================
+     AGENTENCLASH (agentenclash/index.html) – Partyspiel im Spiele-Hub
+     --------------------------------------------------------------------------
+     „Spion unter uns“ für 3–16 Leute am selben Tisch: Alle bekommen geheim
+     denselben Ort und eine Rolle dort – nur der Agent (ab 8 Spielern wahlweise
+     zwei) kennt den Ort nicht. Reihum wird gefragt. Wer den Agenten einstimmig
+     anklagt, gewinnt die Runde fürs Dorf; errät der Agent den Ort, gewinnt er.
+
+     Dateien:
+       inhalte.js   Pakete, Orte, Rollen, Beispielfragen, Codewörter (INHALTE)
+       logik.js     reine Spielregeln, Punkte, Leitungs-Takt, Verbuchen (LOGIK)
+       demo-db.js   Datenbank im Speicher für den Testmodus ?demo (DemoDB)
+       index.html   dieses Spiel: Menü, Raum, Geheimakte, Anklage, Abstimmung,
+                    Enthüllung, Spickzettel, Ein-Handy-Modus, Demo-Bots
+     Bewusst OHNE Chat: Agentenclash wird am Tisch gespielt, geredet wird laut.
+     Verbindlicher Vertrag: docs/partyspiele-bauplan.md · Doku: docs/agentenclash.md
+
+     WAS WO GESPEICHERT WIRD (nichts wird automatisch gelöscht):
+       partien/agentenclash/liste/{id}               Raum: nur Öffentliches (Phase, Zeiten,
+                                                     Anklage + Stimmen, Ergebnis NACH der Auflösung)
+       partien/agentenclash/liste/{id}/geheim/{uid}  Geheimakte eines Spielers (Ort, Rolle, Agent?)
+       partien/agentenclash/liste/{id}/geheim/_leitung  Lösung der Runde – nur die Spielleitung
+       partien/agentenclash/liste/{id}/aktionen/{uid}   verdeckte Schlussstimme
+
+       spielstand/agentenclash/spieler/{uid}         Punkte, Münzen, Siege, alsAgent, agentSiege, enttarnt
+       Browser: ac_stand, ac_ton, ac_tisch (Ein-Handy-Partie), ac_tischNamen, ac_spick_*
+     Spielleitung: Das Gerät mit uid == leiter treibt den Ablauf (takt() alle 700 ms),
+     schreibt aber nur bei Phasenwechseln. Ist es weg, übernimmt ein anderer (LOGIK.sollUebernehmen).
+
+     Testmodus ?demo: echter Live-Ablauf mit Bots, Datenbank nur im Speicher (demo-db.js).
+     ========================================================================== -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Agentenclash</title>
+<meta name="theme-color" content="#0B1222">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%95%B5%EF%B8%8F%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800;900&family=Special+Elite&display=swap">
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+/* ==========================================================================
+   Nur Agentenclash. Look: Agentenfilm bei Nacht – dunkles Blau, Aktendeckel
+   aus Packpapier, rote Stempel, Schreibmaschinenschrift auf der Geheimakte.
+   Aufbau: 1. Grund  2. Menü & Raum  3. Spielansicht  4. Geheimakte
+           5. Anklage/Abstimmung/Enthüllung  6. Spickzettel  7. Ein-Handy  8. Handy
+   ========================================================================== */
+:root{--tw:"Special Elite","Courier New",monospace;--papier:#EADFC2;--papier2:#D9CBA5;--tinte:#2B2418;--stempel:#C8323C}
+span.av{display:block;flex:none;overflow:hidden;border-radius:50%}
+.top-l{display:flex;align-items:center;gap:10px;min-width:0}
+body{background:radial-gradient(120% 55% at 50% -10%,#22304F 0%,rgba(34,48,79,0) 62%),radial-gradient(80% 40% at 100% 100%,rgba(200,50,60,.12),rgba(200,50,60,0) 70%),#0B1222}
+body.full #view{padding-top:0}
+.ibtn{flex:none;width:48px;height:48px;border-radius:13px;background:var(--surface);border:2px solid var(--line);display:grid;place-items:center;font-size:18px;position:relative;color:var(--ink)}
+.tag{font-size:11.5px;font-weight:900;padding:4px 9px;border-radius:99px;background:var(--surface-2);white-space:nowrap}
+.tag.go{background:var(--gold);color:#2A1700}
+.acts{display:grid;gap:10px;margin-top:16px}
+.btn.rot{background:var(--stempel);color:#fff;box-shadow:0 5px 0 #7A141C}
+.btn.dunkel{background:#1C2436;color:var(--ink);box-shadow:0 5px 0 #05080F;border:2px solid #2E3B57}
+
+/* ---------- 2. Menü & Raum ---------- */
+.hero{text-align:center;padding-top:4px}
+.hero .unter{font-family:var(--tw);color:var(--muted);margin-top:6px;font-size:15px}
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.mode{position:relative;border-radius:22px;padding:14px;text-align:left;min-height:110px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;overflow:hidden;color:#fff;background:linear-gradient(150deg,var(--g1),var(--g2));box-shadow:0 6px 0 var(--sh);min-width:0}
+.mode:active{transform:translateY(5px);box-shadow:0 1px 0 var(--sh)}
+.mode::before{content:"";position:absolute;width:140px;height:140px;border-radius:50%;right:-50px;top:-60px;background:rgba(255,255,255,.1)}
+.mode.wide{grid-column:1/-1}
+.mode .big{font-size:32px;line-height:1}
+.mode h3{font-family:var(--font-display);font-weight:400;font-size:22px;margin:0;line-height:1.05}
+.mode p{margin:3px 0 0;font-size:12.5px;font-weight:800;opacity:.92;line-height:1.3}
+.mode:disabled{filter:grayscale(.7);opacity:.6}
+.codebox{display:flex;gap:8px;margin-top:12px}
+.codebox .inp{flex:1;min-width:0;text-transform:uppercase;letter-spacing:.3em;font-family:var(--font-display);font-size:20px;text-align:center}
+.raum{max-width:560px;margin:0 auto}
+.qtop{display:flex;align-items:center;gap:10px}
+.raumcode{margin-top:10px;border-radius:20px;padding:12px 14px;background:repeating-linear-gradient(-45deg,#1A2336 0 10px,#172032 10px 20px);border:2px dashed #3B4B6E;text-align:center}
+.raumcode small{display:block;font-size:12px;font-weight:900;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.raumcode b{display:block;font-family:var(--font-display);font-weight:400;font-size:clamp(44px,15vw,64px);letter-spacing:.22em;color:var(--gold);text-shadow:0 4px 0 #6E4600;line-height:1.1;padding-left:.22em}
+.pgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:8px}
+.pslot{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;position:relative}
+.pslot .av{width:100%;max-width:60px;aspect-ratio:1;border:3px solid var(--surface-2)}
+.pslot.leer .av{border-style:dashed;display:grid;place-items:center;color:var(--muted);font-size:22px;background:var(--bg2)}
+.pslot .nm{font-size:12px;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pslot .kr{position:absolute;top:-8px;right:4px;font-size:16px}
+.pslot.leer .nm{color:var(--muted)}
+/* Eingabezeile mit Knopf (Namen im Ein-Handy-Modus) */
+.crow{display:flex;gap:8px;align-items:center}.crow .inp{flex:1;min-width:0;font-size:16px;min-height:52px;padding:9px 12px}
+.sendb{flex:none;width:52px;height:52px;border-radius:14px;background:var(--gold);color:#2A1700;font-size:22px;box-shadow:0 4px 0 var(--gold-deep);display:grid;place-items:center}
+/* Startknopf im Warteraum klebt unten, damit er nie unter Paketen/Einstellungen verschwindet. */
+.startbar{position:sticky;bottom:0;z-index:4;margin-top:14px;padding:12px 0 calc(10px + env(safe-area-inset-bottom,0px));background:linear-gradient(rgba(11,18,34,0),#0B1222 30%)}
+.startbar .btn{margin-top:0}
+.startbar .empty{margin:0}
+.teilreihe{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.teilreihe .btn{min-height:48px}
+.pakete{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.paket{display:flex;align-items:center;gap:8px;min-height:52px;padding:8px 10px;border-radius:14px;background:var(--surface);border:2px solid var(--line);text-align:left;font-weight:900;font-size:14px;min-width:0}
+.paket .pe{font-size:22px;flex:none}
+.paket span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.paket small{display:block;font-size:11.5px;color:var(--muted);font-weight:800}
+.paket.on{border-color:var(--gold);background:linear-gradient(150deg,var(--p1),var(--p2));color:#fff}
+.paket.on small{color:rgba(255,255,255,.85)}
+.paket:disabled{opacity:.75}
+
+/* ---------- 3. Spielansicht ---------- */
+.spiel{display:grid;gap:12px;max-width:560px;margin:0 auto;padding-top:env(safe-area-inset-top,0px)}
+.kopf{display:flex;align-items:center;gap:8px;padding-top:8px;position:sticky;top:0;z-index:5;background:linear-gradient(#0B1222 70%,rgba(11,18,34,0));padding-bottom:6px}
+.binfo{flex:1;min-width:0;line-height:1.1}
+.binfo b{display:block;font-family:var(--font-display);font-weight:400;font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.binfo small{font-size:12px;font-weight:800;color:var(--muted)}
+.uhr{flex:none;min-width:92px;text-align:center;background:#111A2C;border:2px solid var(--line);border-radius:14px;padding:5px 10px;font-family:var(--font-display);font-size:28px;color:var(--gold);font-variant-numeric:tabular-nums;line-height:1.15}
+.uhr.knapp{color:var(--red);border-color:var(--red);animation:pop 1s infinite}
+.uhr.pause{color:var(--muted)}
+.banner2{border-radius:18px;padding:12px 14px;background:var(--surface);border:2px solid var(--line);display:flex;align-items:center;gap:12px;font-weight:800;font-size:14.5px;line-height:1.35}
+.banner2 .gr{font-size:30px;flex:none}
+.banner2 b{color:var(--gold)}
+.banner2.gold{border-color:var(--gold);background:linear-gradient(150deg,#3A2E10,#1E1A10)}
+.aktionen{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.aktionen .btn{font-size:18px;padding:12px;min-height:64px;margin-top:0}
+.aktionen .wide{grid-column:1/-1}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:14px 8px;padding-top:6px}
+.sp{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0}
+.sp .av{width:60px;height:60px;border:3px solid var(--surface-2);background:var(--surface)}
+.sp .nm{font-size:13px;font-weight:900;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp .pt{font-family:var(--font-display);font-size:17px;color:var(--gold);line-height:1}
+.sp.ich .nm{color:var(--gold)}
+.sp.weg{opacity:.35}
+.sp.starter .av{border-color:var(--mint);box-shadow:0 0 0 3px rgba(61,220,151,.3)}
+.sp .mk{position:absolute;top:-6px;right:6px;font-size:15px}
+.sec2{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:var(--font-display);font-size:19px;margin:6px 0 0}
+.sec2 small{font-family:var(--font-body);font-size:12.5px;color:var(--muted);font-weight:800}
+.frage{font-family:var(--tw);font-size:20px;line-height:1.35;text-align:center;color:var(--tinte);background:var(--papier);border-radius:8px;padding:18px 14px;margin:8px 0 4px;box-shadow:0 6px 0 #8C7D57;transform:rotate(-1deg)}
+
+/* ---------- 4. Geheimakte ----------
+   .akte = Aktendeckel (zu). Gedrückt halten → .offen zeigt den Ausweis innen.
+   Agent: .agent macht den Ausweis schwarz-rot. */
+.akte{position:relative;height:clamp(250px,70vw,330px);border-radius:10px 18px 18px 18px;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;cursor:pointer;outline-offset:4px}
+.akte::before{content:"";position:absolute;left:0;top:-14px;width:42%;height:22px;border-radius:10px 14px 0 0;background:#C9B888}
+.deckel,.ausweis{position:absolute;inset:0;border-radius:4px 18px 18px 18px;transition:opacity .15s,transform .25s cubic-bezier(.2,1.3,.4,1)}
+.deckel{background:linear-gradient(160deg,#D8C79A,#C4B07E);color:var(--tinte);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;padding:18px;box-shadow:0 8px 0 #7D6B42,inset 0 0 40px rgba(110,80,20,.25);font-family:var(--tw);overflow:hidden}
+.deckel::after{content:"";position:absolute;right:22px;top:-6px;width:16px;height:60px;border:3px solid #8C8C8C;border-radius:8px;border-bottom-color:transparent}
+.deckel .titel{font-size:13px;letter-spacing:.3em;opacity:.7}
+.deckel .fp{width:84px;height:84px;border-radius:50%;display:grid;place-items:center;font-size:44px;background:rgba(255,255,255,.35);border:3px dashed rgba(43,36,24,.35);animation:fpPuls 1.6s ease-in-out infinite}
+@keyframes fpPuls{50%{transform:scale(1.07);background:rgba(255,255,255,.55)}}
+.deckel b{font-family:var(--font-display);font-weight:400;font-size:22px;letter-spacing:.02em}
+.deckel small{font-size:13px;opacity:.75}
+.stempel{position:absolute;font-family:var(--font-display);color:var(--stempel);border:4px solid var(--stempel);border-radius:8px;padding:2px 10px;letter-spacing:.08em;transform:rotate(-12deg);opacity:.85;mix-blend-mode:multiply;pointer-events:none;font-size:20px}
+.deckel .stempel{top:14px;left:12px;font-size:17px}
+.deckel .titel{margin-top:34px}
+.ausweis{opacity:0;transform:scale(.94) rotate(-1deg);background:var(--papier);color:var(--tinte);font-family:var(--tw);padding:16px 16px 14px;box-shadow:0 8px 0 #8C7D57;display:grid;grid-template-columns:96px 1fr;grid-template-rows:auto 1fr auto;gap:10px 14px;overflow:hidden;
+  background-image:repeating-linear-gradient(transparent 0 27px,rgba(80,60,20,.12) 27px 28px)}
+.akte.offen .deckel{opacity:0;transform:translateY(-30px) rotate(-4deg)}
+.akte.offen .ausweis{opacity:1;transform:none}
+.ausweis .kz{grid-column:1/-1;display:flex;justify-content:space-between;font-size:12px;letter-spacing:.18em;border-bottom:2px solid rgba(43,36,24,.4);padding-bottom:6px}
+.foto{position:relative;width:96px;height:118px;background:#fff;padding:5px;box-shadow:0 3px 8px rgba(0,0,0,.25);transform:rotate(-3deg);align-self:start}
+.foto .av{width:100%;height:100%;border-radius:2px}
+.foto i{position:absolute;width:18px;height:18px;border:3px solid #5A4A2A}
+.foto i:nth-child(1){left:-4px;top:-4px;border-right:0;border-bottom:0}.foto i:nth-child(2){right:-4px;top:-4px;border-left:0;border-bottom:0}
+.foto i:nth-child(3){left:-4px;bottom:-4px;border-right:0;border-top:0}.foto i:nth-child(4){right:-4px;bottom:-4px;border-left:0;border-top:0}
+.felder{display:grid;gap:8px;align-content:start;min-width:0}
+.feld small{display:block;font-size:11px;letter-spacing:.14em;opacity:.65;text-transform:uppercase}
+.feld b{display:block;font-weight:400;font-size:clamp(17px,5vw,23px);line-height:1.15;overflow-wrap:anywhere}
+.feld b.ortn{font-size:clamp(20px,6vw,27px)}
+.ausweis .fuss{grid-column:1/-1;display:flex;justify-content:space-between;align-items:end;font-size:12px;opacity:.75}
+.ausweis .stempel{right:14px;bottom:34px;font-size:18px;transform:rotate(8deg)}
+.akte.agent .ausweis{background:#16121A;color:#F1E6E6;background-image:repeating-linear-gradient(45deg,rgba(200,50,60,.08) 0 12px,transparent 12px 24px);box-shadow:0 8px 0 #4A0F15}
+.akte.agent .ausweis .kz{border-bottom-color:rgba(255,255,255,.25)}
+.akte.agent .foto{background:#2A2530}
+.akte.agent .foto .av{filter:grayscale(1) contrast(1.2) brightness(.8)}
+.akte.agent .foto::after{content:"?";position:absolute;inset:5px;display:grid;place-items:center;font-family:var(--font-display);font-size:64px;color:rgba(200,50,60,.85);text-shadow:0 3px 0 #000}
+.akte.agent .stempel{mix-blend-mode:normal;background:rgba(22,18,26,.6)}
+.akte.agent .feld b.ortn{color:#FF6B6B}
+.akte.leer .deckel{filter:grayscale(.6);opacity:.8}
+.halt-tipp{text-align:center;font-size:12.5px;color:var(--muted);font-weight:800;margin-top:-4px}
+
+/* ---------- 5. Anklage, Abstimmung, Enthüllung ---------- */
+.panel{border-radius:22px;padding:16px 14px;text-align:center;position:relative;overflow:hidden;border:2px solid var(--line);background:var(--surface)}
+.panel h3{font-family:var(--font-display);font-weight:400;font-size:clamp(24px,7vw,32px);margin:0 0 4px;line-height:1.05}
+.panel p{margin:4px 0;color:var(--muted);font-weight:800;font-size:14px;line-height:1.4}
+.panel.anklage{background:radial-gradient(90% 70% at 50% 0%,rgba(200,50,60,.45),rgba(200,50,60,0) 70%),#1A1220;border-color:var(--stempel);animation:wackeln .5s ease-in-out 2}
+@keyframes wackeln{25%{transform:rotate(-1deg)}75%{transform:rotate(1deg)}}
+.spot{position:relative;width:118px;height:118px;margin:8px auto 6px}
+.spot::before{content:"";position:absolute;inset:-40px -60px -10px;background:radial-gradient(closest-side,rgba(255,240,190,.35),rgba(255,240,190,0));animation:spot 2s ease-in-out infinite}
+@keyframes spot{50%{opacity:.55}}
+.spot .av{position:relative;width:118px;height:118px;border:5px solid #fff;box-shadow:0 8px 0 rgba(0,0,0,.35)}
+.ring{position:relative;width:64px;height:64px;margin:6px auto}
+.ring svg{width:64px;height:64px;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:6}.ring .bg{stroke:rgba(255,255,255,.12)}.ring .fg{stroke:var(--gold);stroke-linecap:round;transition:stroke-dashoffset .25s linear}
+.ring b{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--font-display);font-size:22px}
+.stimmen{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:8px 0 4px}
+.stimmen .st{display:flex;align-items:center;gap:5px;background:rgba(255,255,255,.07);border-radius:99px;padding:3px 9px 3px 3px;font-size:12px;font-weight:900}
+.stimmen .st .av{width:24px;height:24px}
+.stimmen .st.ja{background:rgba(61,220,151,.22)}.stimmen .st.nein{background:rgba(255,77,109,.25)}
+.janein{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.janein .btn{min-height:68px;font-size:19px;margin-top:0}
+.waehle{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px;margin-top:10px}
+.wahlk{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 4px;border-radius:16px;background:var(--surface-2);border:3px solid transparent;font-weight:900;font-size:13px;min-width:0;min-height:44px}
+.wahlk .av{width:60px;height:60px}
+.wahlk span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wahlk.on{border-color:var(--gold);background:color-mix(in srgb,var(--gold) 20%,var(--surface-2))}
+.enth{background:radial-gradient(100% 70% at 50% 0%,#2B3A63,#121A2E);border-color:#3B4B6E}
+.enth.trommel .ordner{font-size:84px;display:inline-block;animation:trommelwackeln .12s linear infinite}
+@keyframes trommelwackeln{0%{transform:rotate(-6deg) scale(1)}50%{transform:rotate(6deg) scale(1.06)}100%{transform:rotate(-6deg) scale(1)}}
+.enth .ortgross{font-size:86px;line-height:1;margin-top:4px;animation:aufklapp .7s cubic-bezier(.2,1.5,.4,1)}
+@keyframes aufklapp{from{transform:scale(.2) rotate(-30deg);opacity:0}}
+.enth .ortname{font-family:var(--tw);font-size:clamp(24px,7vw,32px);color:var(--papier);margin-top:2px}
+.enth .agenten{display:flex;justify-content:center;gap:14px;margin:12px 0 6px;flex-wrap:wrap}
+.enth .agenten .a{display:flex;flex-direction:column;align-items:center;gap:4px;font-weight:900;animation:aufklapp .7s .25s cubic-bezier(.2,1.5,.4,1) both}
+.enth .agenten .av{width:74px;height:74px;border:4px solid var(--stempel)}
+.urteil{display:inline-block;margin-top:8px;font-family:var(--font-display);font-size:clamp(26px,8vw,36px);padding:4px 16px;border:4px solid currentColor;border-radius:10px;transform:rotate(-4deg);animation:stempeln .45s .5s cubic-bezier(.2,1.6,.4,1) both}
+@keyframes stempeln{from{transform:rotate(-4deg) scale(2.6);opacity:0}}
+.urteil.dorf{color:var(--mint)}.urteil.agent{color:#FF6B6B}.urteil.keiner{color:var(--muted)}
+.plist{display:grid;gap:6px;margin-top:12px;text-align:left}
+.plist .z{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.06);border-radius:12px;padding:5px 10px 5px 5px;font-size:13.5px;font-weight:800}
+.plist .z .av{width:28px;height:28px}
+.plist .z .r{flex:1;min-width:0;color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist .z b{font-family:var(--font-display);font-weight:400;color:var(--gold);font-size:16px}
+.plist .z.ag{background:rgba(200,50,60,.22)}
+.balken{height:6px;border-radius:4px;background:rgba(255,255,255,.12);margin-top:12px;overflow:hidden}
+.balken i{display:block;height:100%;background:var(--gold);transition:width .25s linear}
+
+/* ---------- 6. Spickzettel ---------- */
+.spick{background:#F4EEDC;color:var(--tinte);border-radius:6px;padding:10px 10px 12px;box-shadow:0 6px 0 #8C7D57;background-image:linear-gradient(90deg,transparent 30px,rgba(200,50,60,.35) 30px 32px,transparent 32px),repeating-linear-gradient(transparent 0 31px,rgba(61,139,255,.22) 31px 32px)}
+.spick h4{margin:0 0 4px 38px;font-family:var(--tw);font-weight:400;font-size:15px;opacity:.8}
+.spick .og{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:2px 6px;margin:0 0 8px 34px}
+.spick button{display:flex;align-items:center;gap:6px;min-height:44px;text-align:left;font-family:var(--tw);font-size:15px;color:var(--tinte);padding:2px 4px;border-radius:6px;min-width:0}
+.spick button span{min-width:0;overflow-wrap:anywhere}
+.spick button.weg{opacity:.45;text-decoration:line-through;text-decoration-color:var(--stempel);text-decoration-thickness:3px}
+.spick button:active{background:rgba(0,0,0,.06)}
+.ortwahl{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:52svh;overflow:auto;margin-top:6px;text-align:left}
+.ortwahl button{display:flex;align-items:center;gap:6px;min-height:46px;padding:6px 8px;border-radius:12px;background:var(--surface-2);font-weight:800;font-size:13.5px;min-width:0}
+.ortwahl button.weg{opacity:.45}
+.ortwahl button span{min-width:0;overflow-wrap:anywhere}
+
+/* ---------- 7. Ein-Handy-Modus ---------- */
+.namen{display:grid;gap:8px;margin-top:8px}
+.namen .row{padding:8px 10px}
+.namen .nr{flex:none;width:30px;height:30px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-family:var(--font-display)}
+.weitergabe{text-align:center;padding-top:6vh}
+.weitergabe .hand{font-size:72px;animation:pop 1.6s ease-in-out infinite}
+.weitergabe h2{font-family:var(--font-display);font-weight:400;font-size:clamp(28px,8vw,40px);margin:8px 0 4px}
+.weitergabe h2 b{color:var(--gold);font-weight:400}
+.riesenuhr{text-align:center;font-family:var(--font-display);font-size:clamp(72px,26vw,128px);line-height:1;color:var(--gold);text-shadow:0 6px 0 #6E4600;font-variant-numeric:tabular-nums;margin-top:10px}
+.riesenuhr.knapp{color:var(--red);text-shadow:0 6px 0 #5A0E1F}
+.riesenuhr.pause{color:var(--muted);text-shadow:none}
+.res{text-align:center;padding-top:10px;max-width:560px;margin:0 auto}
+.res h1{font-family:var(--font-display);font-weight:400;font-size:clamp(32px,10vw,46px);margin:8px 0 4px;color:var(--gold);text-shadow:0 4px 0 #6E4600}
+.podium{display:flex;align-items:flex-end;justify-content:center;gap:8px;margin-top:16px}
+.pod{flex:1;max-width:120px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.pod .av{width:58px;height:58px;border:4px solid #fff;display:grid;place-items:center;font-size:28px;background:var(--surface-2)}
+.pod.p1 .av{width:74px;height:74px;border-color:var(--gold)}
+.pod .nm{font-weight:900;font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pod .sc{font-family:var(--font-display);font-size:17px;color:var(--gold)}
+.pod .blk{width:100%;display:grid;place-items:center;font-size:28px;border-radius:14px 14px 0 0}
+.pod.p1 .blk{height:100px;background:linear-gradient(var(--gold),#C78A00)}
+.pod.p2 .blk{height:72px;background:linear-gradient(#C9D3E0,#8E9CB0)}
+.pod.p3 .blk{height:54px;background:linear-gradient(#E0A36B,#A8693A)}
+.verlauf{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px;text-align:left}
+.verlauf td{padding:6px;border-bottom:1px solid var(--line)}
+.verlauf td:first-child{color:var(--muted);font-weight:900;width:28px}
+
+/* ---------- 8. Handy & Querformat ---------- */
+@media (max-width:380px){.ausweis{grid-template-columns:78px 1fr;padding:12px}.foto{width:78px;height:96px}}
+@media (max-width:340px){
+  .aktionen .btn{font-size:16px}
+  .sgrid{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}.sp .av{width:46px;height:46px}
+}
+@media (orientation:landscape) and (max-height:560px){
+  .akte{height:min(78svh,300px)}
+  .spiel{max-width:900px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .spiel>.kopf,.spiel>.voll{grid-column:1/-1}
+}
+@media (prefers-reduced-motion:reduce){.deckel .fp,.enth.trommel .ordner,.uhr.knapp{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top" id="top"></header>
+  <main id="view"></main>
+</div>
+<div id="fx" aria-hidden="true"></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="ovl-root"></div>
+
+<script src="../shared/core.js"></script>
+<script src="../shared/firebase.js"></script>
+<script src="../shared/games.js"></script>
+<script src="inhalte.js"></script>
+<script src="logik.js"></script>
+<script src="demo-db.js"></script>
+<script>
+/* ==========================================================================
+   SPIEL
+   1. Einstellungen   2. Statistik   3. Raum   4. Spielleitung   5. Spieler-Aktionen
+   6. Töne, Bildschirm wach   7. Ein-Handy-Modus   8. Demo-Bots
+   9. Ansichten   10. Aktionen   11. Start
+   ========================================================================== */
+
+/* ---------- 1. Einstellungen ---------- */
+const GAME_ID='agentenclash';
+const DEMO=new URLSearchParams(location.search).has('demo');
+const KEY=k=>(DEMO?'ac_demo_':'ac_')+k;
+const PROFILE_KEY=DEMO?'hub_demo_profile':'ka_profile';
+const PFAD=`partien/${GAME_ID}/liste`;
+const STAND_PFAD=`spielstand/${GAME_ID}/spieler`;
+const MAX_SPIELER=LOGIK.MAX_SPIELER,MIN_SPIELER=LOGIK.MIN_SPIELER;
+const TAKT_MS=700;                       // Takt der Spielleitung (prüft Zeiten, schreibt nur bei Phasenwechsel)
+const UHR_MS=250;                        // Anzeige-Uhr (nur Bildschirm, nie Datenbank)
+const ENTHUELL_MS=2600;                  // Trommelwirbel vor der Auflösung
+
+/* Minuten-Auswahl: im Testmodus zusätzlich 1 Minute, damit man schnell durchkommt. */
+const MINUTEN=DEMO?[1,...LOGIK.MINUTEN_WAHL]:LOGIK.MINUTEN_WAHL;
+const FV=()=>DEMO?DemoDB.FieldValue:firebase.firestore.FieldValue;
+const GRUND_TEXT={
+ enttarnt:'Einstimmig enttarnt!',fehlanklage:'Falscher Verdacht – der Agent lacht sich ins Fäustchen.',
+ ortRichtig:'Der Agent hat den Ort erraten!',ortFalsch:'Der Agent hat sich verraten – falscher Ort!',
+ entdeckt:'Die Mehrheit hat den Agenten erwischt!',unentdeckt:'Der Agent ist unerkannt entkommen.',agentWeg:'Der Agent hat das Spiel verlassen – diese Runde zählt nicht.'};
+
+/* S = gesamter Zustand dieser Seite. */
+const S={online:false,fs:null,uid:null,me:null,stand:null,profiles:{},onlineIds:new Set(),view:{name:'loading'},pres:null,
+ R:null,ref:null,unsub:[],
+ geheim:null,wissen:null,wissenFehl:0,tick:null,uhr:null,taktBusy:false,halten:false,enthuellung:null,
+ myGames:{},invites:{},T:null,ergFuer:null,letztesErg:null,wahl:null,letzteSek:-1};
+
+/* ---------- 2. Statistik ---------- */
+const myName=()=>(S.me&&S.me.name)||'Du';
+const myAvatar=()=>(S.me&&S.me.avatar)||DEFAULT_AV;
+const hatProfil=()=>DEMO||!!(S.me&&S.me.name);
+const muenzenGesamt=()=>((S.me&&S.me.muenzen)||0)+((S.stand&&S.stand.muenzen)||0);
+async function ladeStand(){
+ S.stand={...LOGIK.neuStand(),...LS.get(KEY('stand'),{})};
+ if(!S.online||DEMO)return;
+ try{const s=await S.fs.doc(`${STAND_PFAD}/${S.uid}`).get();if(s.exists){S.stand={...LOGIK.neuStand(),...s.data()};LS.set(KEY('stand'),S.stand)}}catch(e){console.warn(e)}
+}
+async function speichereStand(){LS.set(KEY('stand'),S.stand);if(!S.online)return;try{await S.fs.doc(`${STAND_PFAD}/${S.uid}`).set(S.stand,{merge:true})}catch(e){console.warn(e)}}
+/* Partie genau einmal verbuchen (LOGIK.verbuche merkt sich die Partie in gezaehlt). */
+function verbuche(R){const v=LOGIK.verbuche(S.stand,R,S.uid);if(!v)return null;S.stand=v.stand;speichereStand();return v.erg}
+
+/* ---------- 3. Raum ---------- */
+const aktive=R=>LOGIK.aktive(R);
+const neuId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const nameVon=(R,p)=>((R&&R.info&&R.info[p])||{}).name||'?';
+const infoVon=(R,p)=>(R&&R.info&&R.info[p])||{};
+/* Raum-Code, der gerade von keinem offenen Raum benutzt wird. */
+async function freierCode(){
+ for(let i=0;i<6;i++){const c=LOGIK.neuerCode();
+  try{const s=await S.fs.collection(PFAD).where('code','==',c).get();if(!s.docs.some(d=>['lobby','laeuft'].includes(d.data().status)))return c}catch(e){return c}}
+ return LOGIK.neuerCode();
+}
+async function raumAnlegen(gaeste){
+ if(!S.online){toast('Dafür brauchst du Internet – oder spiel mit einem Handy.');return}
+ if(!hatProfil()){holeProfil();return}
+ const id=neuId()+neuId();const jetzt=Date.now();
+ const R={id,host:S.uid,leiter:S.uid,players:[S.uid],info:{[S.uid]:{name:myName(),avatar:myAvatar()}},invited:gaeste||[],status:'lobby',
+  code:await freierCode(),weg:[],createdAt:jetzt,updatedAt:jetzt,winner:null,
+  einst:{runden:5,minuten:7,agenten:1,pakete:INHALTE.standardPakete()},
+  runde:0,phase:null,phaseBis:0,punkte:{[S.uid]:0},verlauf:[],benutzt:[]};
+ try{await S.fs.doc(`${PFAD}/${id}`).set(R)}catch(e){console.error(e);toast(e.code==='permission-denied'?'Die Datenbank ist für Agentenclash noch nicht freigeschaltet.':'Raum konnte nicht angelegt werden.');return}
+ oeffneRaum(id);
+}
+async function beitreten(id,alsUid,alsInfo){
+ if(!S.online){toast('Dafür brauchst du Internet.');return}
+ const uid=alsUid||S.uid;if(!alsUid&&!hatProfil()){holeProfil();return}
+ const ref=S.fs.doc(`${PFAD}/${id}`);
+ try{await S.fs.runTransaction(async tx=>{const s=await tx.get(ref);if(!s.exists)throw new Error('weg');const d=s.data();
+  if(d.players.includes(uid))return;
+  if(d.status!=='lobby')throw new Error('laeuft');if(d.players.length>=MAX_SPIELER)throw new Error('voll');
+  tx.update(ref,{players:[...d.players,uid],[`info.${uid}`]:alsInfo||{name:myName(),avatar:myAvatar()},[`punkte.${uid}`]:0,updatedAt:Date.now()})});
+  if(!alsUid)oeffneRaum(id);
+ }catch(e){
+  /* Erwartete Fälle (Raum weg, Partie läuft schon, voll) sind keine Programmfehler → kein console.error.
+     Demo-Bots (alsUid), die zu spät kommen, brechen still ab – kein Toast. */
+  const erwartet=BEITRETEN_MELDUNG[e&&e.message];if(!erwartet)console.error(e);
+  if(!alsUid)toast(erwartet||'Beitreten hat nicht geklappt.')}
+}
+const BEITRETEN_MELDUNG={weg:'Diesen Raum gibt es nicht mehr.',laeuft:'Die Partie läuft schon – beim nächsten Mal!',voll:`Der Raum ist voll (${MAX_SPIELER} Spieler).`};
+/* Mit Raum-Code beitreten: Abfrage nach code, dann nur offene Räume. */
+async function codeBeitreten(code){
+ code=String(code||'').toUpperCase().replace(/[^A-Z]/g,'');
+ if(code.length!==4){toast('Der Code hat 4 Buchstaben.');return}
+ if(!S.online){toast('Dafür brauchst du Internet.');return}
+ try{const s=await S.fs.collection(PFAD).where('code','==',code).get();
+  const r=s.docs.map(d=>({...d.data(),id:d.id})).filter(r=>r.status==='lobby'||(r.status==='laeuft'&&r.players.includes(S.uid)&&!(r.weg||[]).includes(S.uid))).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))[0];
+  if(!r){toast(`Kein offener Raum mit dem Code ${code}.`);return}
+  if(r.players.includes(S.uid))oeffneRaum(r.id);else beitreten(r.id);
+ }catch(e){console.warn(e);toast('Suchen hat nicht geklappt.')}
+}
+function oeffneRaum(id){
+ verlasseRaum(true);
+ S.ref=S.fs.doc(`${PFAD}/${id}`);S.R=null;S.geheim=null;S.wissen=null;S.wissenFehl=0;S.letztesErg=null;S.ergFuer=null;S.enthuellung=null;
+ go({name:'raum'});
+ S.unsub.push(S.ref.onSnapshot(s=>{if(!s.exists){toast('Der Raum wurde geschlossen.');verlasseRaum();return}
+  const alt=S.R;S.R={...s.data(),id:s.id};nachRaumUpdate(alt)},e=>{console.error(e);toast('Verbindung zum Raum verloren.')}));
+
+ /* Eigene Geheimakte: nur ich (und die Spielleitung) darf sie lesen. */
+ S.unsub.push(S.ref.collection('geheim').doc(S.uid).onSnapshot(s=>{const alt=S.geheim;S.geheim=s.exists?s.data():null;
+  if(S.geheim&&(!alt||alt.runde!==S.geheim.runde))S.halten=false;
+  if(S.view.name==='spiel')render()},()=>{}));
+ clearInterval(S.tick);S.tick=setInterval(takt,TAKT_MS);
+}
+function verlasseRaum(still){
+ S.unsub.forEach(u=>{try{u()}catch(e){}});S.unsub=[];clearInterval(S.tick);S.ref=null;S.R=null;S.geheim=null;S.wissen=null;
+
+ if(!still)go({name:'menu'});
+}
+function nachRaumUpdate(alt){
+ const R=S.R;
+ if(R.status==='abgebrochen'){toast('Der Raum wurde geschlossen.');verlasseRaum();return}
+ if(R.status==='fertig'){if(S.ergFuer!==R.id){S.ergFuer=R.id;S.letztesErg=verbuche(R)||S.letztesErg;const ich=R.winner===S.uid;if(ich){confetti(130);ton('sieg')}else ton('gong')}go({name:'ende'});return}
+ if(R.status==='lobby'){if(S.view.name!=='raum')go({name:'raum'});else render();return}
+ /* Partie läuft */
+ const neuePhase=!alt||alt.phase!==R.phase||alt.runde!==R.runde;
+ if(neuePhase)phasenEffekte(alt,R);
+ if(alt&&!alt.ortTipp&&R.ortTipp){toast(`${nameVon(R,R.ortTipp.von)} behauptet, den Ort zu kennen! 🎯`);ton('trommel');vib([60,40,60])}
+ if(S.view.name!=='spiel')go({name:'spiel'});else render();
+}
+/* Töne, Vibration und Enthüllung beim Phasenwechsel. */
+function phasenEffekte(alt,R){
+ const vorher=alt&&alt.status==='laeuft';
+ if(S.wahl&&S.wahl.fuer!==R.runde+R.phase){S.wahl=null;closeOverlay()}
+ if(R.phase==='karten'){S.halten=false;if(vorher||!alt){ton('karte');vib(40)}}
+ if(R.phase==='fragen'&&alt&&alt.phase==='karten'){ton('dran');if(R.starter===S.uid){vib([80,60,80]);toast('Du fängst an – stell jemandem eine Frage! 🎤')}}
+ if(R.phase==='fragen'&&alt&&alt.phase==='anklage'&&R.abgelehnt){toast(`Anklage gegen ${nameVon(R,R.abgelehnt.gegen)} abgelehnt – weiter geht’s.`);ton('fail')}
+ if(R.phase==='anklage'){ton('alarm');vib([120,60,120]);if(R.anklage&&R.anklage.gegen===S.uid)toast('Du wirst angeklagt! 😬')}
+ if(R.phase==='abstimmung'){ton('gong');vib(200)}
+ if(R.phase==='aufloesung'){
+  /* Gerade frisch? Dann Trommelwirbel, sonst (neu geladen) sofort zeigen. */
+  const frisch=alt&&alt.phase!=='aufloesung'&&R.phaseBis-Date.now()>LOGIK.ZEITEN.aufloesung-4000;
+  S.enthuellung={runde:R.runde,ab:frisch?Date.now()+ENTHUELL_MS:0,gezeigt:!frisch};
+  if(frisch){ton('trommel');vib([30,30,30,30,30,30,30])}
+ }
+}
+async function starten(){
+ const R=S.R;if(!R||R.host!==S.uid)return;
+ if(aktive(R).length<MIN_SPIELER){toast(`Ihr braucht mindestens ${MIN_SPIELER} Leute.`);return}
+ /* Verteilt wird INNERHALB der Transaktion – so bekommt auch wer in letzter Sekunde beitritt eine Akte. */
+ const jetzt=Date.now();let n=null;
+ try{await S.fs.runTransaction(async tx=>{const s=await tx.get(S.ref);const d={...s.data(),id:s.id};n=null;if(d.status!=='lobby'||aktive(d).length<MIN_SPIELER)return;
+  const start=LOGIK.startFelder(d,jetzt);n=LOGIK.neueRunde({...d,...start},{orte:orteDerPartie(d),codewoerter:INHALTE.CODEWOERTER},Math.random,jetzt);
+  tx.update(S.ref,{...start,...n.patch});geheimSchreiben(tx,n)});if(n)S.wissen=n.wissen}
+ catch(e){console.error(e);toast('Start hat nicht geklappt.')}
+}
+const orteDerPartie=R=>{const o=INHALTE.orteVon((R.einst||{}).pakete);return o.length?o:INHALTE.ORTE};
+/* Geheimakten + Lösung in derselben Transaktion schreiben wie den Rundenstart. */
+function geheimSchreiben(tx,n){
+ const g=S.ref.collection('geheim');
+ for(const p in n.geheim)tx.set(g.doc(p),n.geheim[p]);
+ tx.set(g.doc('_leitung'),n.wissen);
+}
+async function raumVerlassen(){
+ closeOverlay();const R=S.R;if(!R){verlasseRaum();return}
+ try{
+  if(R.status==='lobby'){if(R.host===S.uid&&R.players.length===1)await S.ref.update({status:'abgebrochen',updatedAt:Date.now()});
+   else{const neu=R.host===S.uid?R.players.find(p=>p!==S.uid):R.host;await S.ref.update({players:FV().arrayRemove(S.uid),host:neu,leiter:neu,updatedAt:Date.now()})}}
+  else if(R.status==='laeuft')await S.ref.update({weg:FV().arrayUnion(S.uid),updatedAt:Date.now()});
+ }catch(e){console.warn(e)}
+ verlasseRaum();
+}
+
+/* ---------- 4. Spielleitung ----------
+   Nur das Gerät mit uid == leiter schaltet Phasen weiter. Alle anderen prüfen nur,
+   ob sie die Leitung übernehmen müssen (LOGIK.sollUebernehmen). */
+const ichLeite=R=>!!R&&(R.leiter||R.host)===S.uid&&!(R.weg||[]).includes(S.uid);
+async function takt(){
+ const R=S.R;if(!R||R.status!=='laeuft'||S.taktBusy)return;
+ S.taktBusy=true;
+ try{
+  if(LOGIK.sollUebernehmen(R,S.uid,Date.now())){await uebernehmen();return}
+  if(!ichLeite(R))return;
+  const t=LOGIK.takt(R,S.wissen,Date.now());if(!t)return;
+  if(t.art==='wissenFehlt'){await wissenLaden(R);return}
+  if(t.art==='patch')await phaseSchreiben(R,t.patch);
+  else if(t.art==='stimmenHolen'){const st=await stimmenHolen(R);await phaseSchreiben(R,LOGIK.schlussPatch(R,S.wissen,st,Date.now()))}
+  else if(t.art==='neueRunde')await rundeStarten(R);
+ }catch(e){console.warn('Leitung',e)}finally{S.taktBusy=false}
+}
+/* Phasenwechsel nur, wenn sich Runde/Phase seit dem Lesen nicht geändert haben. */
+async function phaseSchreiben(R,patch){
+ await S.fs.runTransaction(async tx=>{const s=await tx.get(S.ref);const d=s.data();if(!d||d.status!=='laeuft'||d.runde!==R.runde||d.phase!==R.phase)return;tx.update(S.ref,patch)});
+}
+/* Nächste Runde (neuMischen = dieselbe Runde noch einmal verteilen, falls die Lösung verloren ging). */
+async function rundeStarten(R,neuMischen){
+ let n=null;
+ await S.fs.runTransaction(async tx=>{const s=await tx.get(S.ref);const d={...s.data(),id:s.id};n=null;if(d.status!=='laeuft'||d.runde!==R.runde||d.phase!==R.phase)return;
+  n=LOGIK.neueRunde(neuMischen?{...d,runde:d.runde-1}:d,{orte:orteDerPartie(d),codewoerter:INHALTE.CODEWOERTER},Math.random,Date.now());
+  tx.update(S.ref,n.patch);geheimSchreiben(tx,n)});
+ if(n){S.wissen=n.wissen;S.wissenFehl=0}
+}
+/* Lösung der Runde laden (nach Neuladen oder Übernahme der Leitung).
+   Fehlt sie (sollte nie passieren), wird die Runde nach 3 Versuchen neu gemischt. */
+async function wissenLaden(R){
+ try{const s=await S.ref.collection('geheim').doc('_leitung').get();const w=s.exists?s.data():null;
+  if(w&&w.runde===R.runde){S.wissen=w;S.wissenFehl=0;return}}catch(e){console.warn(e)}
+ if(++S.wissenFehl>=3){S.wissenFehl=0;toast('Runde wird neu gemischt …');await rundeStarten(R,true).catch(e=>console.warn(e))}
+}
+async function stimmenHolen(R){
+ const st={};try{const s=await S.ref.collection('aktionen').get();s.docs.forEach(d=>{const a=d.data();if(a&&a.runde===R.runde&&a.verdacht)st[d.id]=a.verdacht})}catch(e){console.warn(e)}
+ return st;
+}
+async function uebernehmen(){
+ let ok=false;
+ await S.fs.runTransaction(async tx=>{const s=await tx.get(S.ref);const d=s.data();if(!LOGIK.sollUebernehmen(d,S.uid,Date.now()))return;tx.update(S.ref,{leiter:S.uid,updatedAt:Date.now()});ok=true});
+ if(ok){S.wissen=null;toast('Du leitest jetzt das Spiel (die Spielleitung war weg).')}
+}
+
+/* ---------- 5. Spieler-Aktionen ---------- */
+async function bereit(){const R=S.R;if(!R||R.phase!=='karten')return;ton('klick');await S.ref.update({bereit:FV().arrayUnion(S.uid)}).catch(()=>{})}
+async function anklagen(gegen){
+ closeOverlay();let fehler=null;
+ try{await S.fs.runTransaction(async tx=>{const s=await tx.get(S.ref);const d={...s.data(),id:s.id};const a=LOGIK.anklageStarten(d,S.uid,gegen,Date.now());if(a.fehler){fehler=a.fehler;return}tx.update(S.ref,a.patch)})}
+ catch(e){console.warn(e);fehler='netz'}
+ if(fehler)toast({phase:'Gerade läuft schon etwas anderes.',verbraucht:'Du hast in dieser Runde schon angeklagt.',zeit:'Die Zeit ist um.',selbst:'Dich selbst? 😄',spieler:'Der Spieler ist nicht mehr da.',netz:'Anklage kam nicht an.'}[fehler]||'Geht gerade nicht.');
+}
+async function stimmen(ja){
+ const R=S.R;if(!LOGIK.darfStimmen(R,S.uid))return;const start=R.anklage.start;ton('stimme');vib(20);
+ await S.fs.runTransaction(async tx=>{const s=await tx.get(S.ref);const d=s.data();if(d.phase!=='anklage'||!d.anklage||d.anklage.start!==start)return;tx.update(S.ref,{[`anklage.stimmen.${S.uid}`]:!!ja})}).catch(e=>console.warn(e));
+}
+async function ortRaten(ortId){
+ closeOverlay();if(!S.geheim||!S.geheim.agent)return;
+ let ok=false;
+ await S.fs.runTransaction(async tx=>{const s=await tx.get(S.ref);const d=s.data();if(!LOGIK.ortTippErlaubt(d,S.uid))return;tx.update(S.ref,{ortTipp:{von:S.uid,ort:ortId,ts:Date.now()},updatedAt:Date.now()});ok=true}).catch(e=>console.warn(e));
+ if(!ok)toast('Gerade nicht möglich – warte, bis die Fragerunde weiterläuft.');
+}
+/* Schlussstimme: verdeckt in aktionen/{uid}, öffentlich nur „hat gewählt“. */
+async function schlussStimme(verdacht){
+ const R=S.R;if(!R||R.phase!=='abstimmung'||!verdacht)return;
+ try{await S.ref.collection('aktionen').doc(S.uid).set({runde:R.runde,verdacht,ts:Date.now()});
+  await S.ref.update({gewaehlt:FV().arrayUnion(S.uid)});ton('stimme');vib(30);S.wahl=null}
+ catch(e){console.warn(e);toast('Stimme kam nicht an – nochmal versuchen.')}
+}
+async function weiterNachAufloesung(){const R=S.R;if(!ichLeite(R)||R.phase!=='aufloesung')return;await phaseSchreiben(R,{phaseBis:Date.now()}).catch(()=>{})}
+
+/* ---------- 6. Töne, Bildschirm wach ----------
+   Einen Chat gibt es absichtlich nicht: gespielt wird am Tisch, Fragen werden laut gestellt. */
+/* Töne: alles erzeugt (WebAudio), kein Download. Ton an/aus merkt sich ac_ton. */
+let AC=null;
+function ton(art){
+ if(!LS.get(KEY('ton'),true))return;
+ try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();const t0=AC.currentTime;
+  const rausch=(start,dauer,freq,laut,typ)=>{const n=Math.max(1,Math.round(AC.sampleRate*dauer));const b=AC.createBuffer(1,n,AC.sampleRate);const d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2);
+   const s=AC.createBufferSource();s.buffer=b;const f=AC.createBiquadFilter();f.type=typ||'bandpass';f.frequency.value=freq;const g=AC.createGain();g.gain.value=laut;s.connect(f).connect(g).connect(AC.destination);s.start(t0+start)};
+  const ton1=(f,d,typ,laut,start,fEnde)=>{start=start||0;const o=AC.createOscillator(),g=AC.createGain();o.type=typ||'sine';o.frequency.setValueAtTime(f,t0+start);if(fEnde)o.frequency.exponentialRampToValueAtTime(fEnde,t0+start+d);
+   g.gain.setValueAtTime(.0001,t0+start);g.gain.exponentialRampToValueAtTime(laut||.15,t0+start+.01);g.gain.exponentialRampToValueAtTime(.0001,t0+start+d);o.connect(g).connect(AC.destination);o.start(t0+start);o.stop(t0+start+d+.05)};
+  if(art==='karte'){rausch(0,.22,2600,.4,'highpass');ton1(660,.08,'triangle',.08,.08)}
+  else if(art==='klick'){ton1(900,.05,'triangle',.1)}
+  else if(art==='tick'){ton1(1250,.05,'square',.05)}
+  else if(art==='dran'){[660,880].forEach((f,i)=>ton1(f,.14,'sine',.16,i*.12))}
+  else if(art==='alarm'){[0,.28,.56].forEach(s=>ton1(620,.24,'sawtooth',.07,s,990))}
+  else if(art==='trommel'){let t=0;for(let i=0;i<28;i++){rausch(t,.07,170+i*6,.16+i*.012,'lowpass');t+=Math.max(.045,.13-i*.003)}rausch(t,.9,6000,.3,'highpass');ton1(98,.5,'sine',.32,t)}
+  else if(art==='gong'){ton1(196,1.3,'sine',.26);ton1(392,.9,'sine',.07,.01);ton1(587,.6,'sine',.03,.02)}
+  else if(art==='sieg'){[523,659,784,1046].forEach((f,i)=>ton1(f,.24,'triangle',.16,i*.11))}
+  else if(art==='fail'){[392,330,262].forEach((f,i)=>ton1(f,.26,'sawtooth',.05,i*.17))}
+  else if(art==='stimme'){ton1(600,.06,'triangle',.1);ton1(900,.08,'triangle',.08,.06)}
+ }catch(e){}
+}
+/* Bildschirm wach halten, solange eine Partie läuft (Fehler egal, z. B. altes iPhone). */
+let WL=null;
+async function wachHalten(an){try{if(an&&!WL&&navigator.wakeLock){WL=await navigator.wakeLock.request('screen');WL.addEventListener&&WL.addEventListener('release',()=>{WL=null})}else if(!an&&WL){const w=WL;WL=null;await w.release()}}catch(e){WL=null}}
+const partieLaeuft=()=>(S.view.name==='spiel'&&S.R&&S.R.status==='laeuft')||(S.view.name==='tisch'&&S.T&&!['setup','ende'].includes(S.T.phase));
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&partieLaeuft())wachHalten(true)});
+
+/* Anzeige-Uhr (alle 250 ms): alle Elemente mit data-bis zeigen ihre Restzeit,
+   Countdown-Ticks, Enthüllung nach dem Trommelwirbel, Ein-Handy-Timer. */
+function uhr(){
+ const jetzt=Date.now();
+ document.querySelectorAll('[data-bis]').forEach(el=>{const bis=+el.dataset.bis,ges=+(el.dataset.ges||0);const rest=Math.max(0,bis-jetzt);const s=Math.ceil(rest/1000);
+  if(el.dataset.fmt==='bar'){el.style.width=(ges?100*(1-rest/ges):0)+'%';return}
+  if(el.dataset.fmt==='ring'){el.style.strokeDashoffset=String(175.9*(1-(ges?rest/ges:0)));return}
+  const txt=el.dataset.fmt==='mmss'?`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`:String(s);if(el.textContent!==txt)el.textContent=txt;
+  if(el.dataset.knapp){const k=s<=+el.dataset.knapp;const box=el.closest('.uhr,.riesenuhr');if(box)box.classList.toggle('knapp',k&&rest>0)}});
+ /* Ticks: Anklage letzte 5 s, Fragerunde letzte 10 s, Ein-Handy-Timer letzte 10 s */
+ const R=S.R;let bis=0,grenze=0;
+ if(S.view.name==='spiel'&&R){if(R.phase==='anklage'){bis=R.phaseBis;grenze=5}else if(R.phase==='fragen'){bis=R.phaseBis;grenze=10}else if(R.phase==='abstimmung'){bis=R.phaseBis;grenze=5}}
+ if(S.view.name==='tisch'&&S.T&&S.T.phase==='timer'&&!S.T.pause){bis=S.T.phaseBis;grenze=10}
+ if(bis){const s=Math.ceil((bis-jetzt)/1000);if(s!==S.letzteSek){S.letzteSek=s;if(s>0&&s<=grenze){ton('tick');if(s<=3)vib(25)}}}
+ /* Enthüllung nach dem Trommelwirbel */
+ const E=S.enthuellung;if(E&&!E.gezeigt&&jetzt>=E.ab){E.gezeigt=true;enthuellt()}
+ /* Ein-Handy: Zeit um → Schlussabstimmung */
+ const T=S.T;if(S.view.name==='tisch'&&T&&T.phase==='timer'&&!T.pause&&jetzt>=T.phaseBis){T.phase='schluss';tischSpeichern();ton('gong');vib([200,100,200]);render()}
+}
+/* Nach dem Trommelwirbel: Ergebnis zeigen, Jubel oder Seufzer. */
+function enthuellt(){
+ let erg=null,ichAgent=false;
+ if(S.view.name==='spiel'&&S.R&&S.R.ergebnis){erg=S.R.ergebnis;ichAgent=(erg.agenten||[]).includes(S.uid)}
+ else if(S.view.name==='tisch'&&S.T&&S.T.ergebnis)erg=S.T.ergebnis;
+ render();if(!erg)return;
+ if(S.view.name==='tisch'){ton(erg.sieger?'sieg':'fail');confetti(70);return}
+ const gewonnen=erg.sieger&&((erg.sieger==='agent')===ichAgent);
+ if(gewonnen){ton('sieg');confetti(80);vib([60,40,120])}else{ton('fail');vib(150)}
+}
+
+/* ---------- 7. Ein-Handy-Modus (offline, ohne Profil) ----------
+   Ein Handy wird reihum weitergegeben: Name antippen, Karte gedrückt halten, weiter.
+   Dann liegt das Handy mit dem Timer in der Tischmitte. Gleiche Regeln (LOGIK),
+   aber ohne Datenbank, ohne Münzen und ohne Hub-Punkte. Stand in ac_tisch. */
+const tIds=T=>T.namen.map((_,i)=>'t'+i);
+const tName=(T,id)=>T.namen[+String(id).slice(1)]||'?';
+function tischSpeichern(){LS.set(KEY('tisch'),S.T)}
+function tischNeu(){
+ const alt=LS.get(KEY('tischNamen'),[]);
+ S.T={phase:'setup',namen:Array.isArray(alt)?alt.slice(0,MAX_SPIELER):[],einst:{runden:5,minuten:7,agenten:1,pakete:INHALTE.standardPakete()},runde:0,punkte:{},verlauf:[],benutzt:[]};
+}
+const tischR=T=>({players:tIds(T),weg:[],einst:T.einst,runde:T.runde,verlauf:T.verlauf,benutzt:T.benutzt,punkte:T.punkte,status:'laeuft'});
+function tischStart(){
+ const T=S.T;if(T.namen.length<MIN_SPIELER){toast(`Mindestens ${MIN_SPIELER} Namen eintragen.`);return}
+ LS.set(KEY('tischNamen'),T.namen);T.punkte={};tIds(T).forEach(p=>T.punkte[p]=0);T.runde=0;T.verlauf=[];T.benutzt=[];tischRunde();
+}
+function tischRunde(){
+ const T=S.T;const o=INHALTE.orteVon(T.einst.pakete);
+ const n=LOGIK.neueRunde(tischR(T),{orte:o.length?o:INHALTE.ORTE,codewoerter:INHALTE.CODEWOERTER},Math.random,Date.now());
+ Object.assign(T,{runde:n.patch.runde,starter:n.patch.starter,agentenZahl:n.patch.agentenZahl,geheim:n.geheim,wissen:n.wissen,phase:'weitergeben',idx:0,angeklagt:[],gesehen:false,ergebnis:null,rest:0,pause:false,phaseBis:0});
+ S.halten=false;S.enthuellung=null;tischSpeichern();ton('karte');go({name:'tisch'});
+}
+function tischKarteWeiter(){
+ const T=S.T;S.halten=false;T.gesehen=false;T.idx++;
+ if(T.idx>=T.namen.length){T.phase='timer';T.phaseBis=Date.now()+T.einst.minuten*60000;T.pause=false;ton('dran')}else T.phase='weitergeben';
+ tischSpeichern();render();
+}
+function tischPause(an){const T=S.T;if(T.phase!=='timer')return;if(an&&!T.pause){T.pause=true;T.rest=Math.max(0,T.phaseBis-Date.now())}else if(!an&&T.pause){T.pause=false;T.phaseBis=Date.now()+Math.max(T.rest,5000)}tischSpeichern()}
+/* Ergebnis einer Ein-Handy-Runde (gleiches Format wie im Live-Raum). */
+function tischErgebnis(e){
+ const T=S.T;tischOvlZu(false);T.pause=false;const w=T.wissen;const erg=LOGIK.rundenErgebnis({...e,agenten:w.agenten,aktive:tIds(T),ortId:w.ortId});
+ for(const [p,n] of Object.entries(erg.punkte))T.punkte[p]=(T.punkte[p]||0)+n;
+ T.ergebnis={...erg,runde:T.runde,ort:{id:w.ortId,name:w.ortName,emoji:w.ortEmoji},rollen:w.rollen};
+ T.verlauf.push({runde:T.runde,ort:w.ortId,agenten:erg.agenten,sieger:erg.sieger,grund:erg.grund,helfer:erg.helfer});T.benutzt.push(w.ortId);
+ T.phase='aufloesung';tischSpeichern();
+ S.enthuellung={runde:T.runde,ab:Date.now()+ENTHUELL_MS,gezeigt:false};ton('trommel');vib([30,30,30,30,30]);render();
+}
+function tischNaechste(){const T=S.T;if(T.runde>=T.einst.runden){T.phase='ende';tischSpeichern();confetti(120);ton('sieg');render()}else tischRunde()}
+
+/* ---------- 8. Demo-Bots (nur ?demo) ----------
+   Bots treten bei, werden bereit, stimmen ab, klagen manchmal an und
+   raten als Agent irgendwann den Ort. Sie schummeln (lesen die Lösung) – egal, ist nur zum Testen. */
+const BOTS=DEMO?[['lotte','Lotte'],['bruno','Bruno'],['mira','Mira'],['kalle','Kalle'],['ida','Ida'],['ole','Ole'],['fritzi','Fritzi'],['anton','Anton']].map(([id,name])=>({id:'bot-'+id,name,avatar:randomAvatar()})):[];
+
+/* Bots kommen nacheinander; wer erst nach dem Start dran wäre, bleibt einfach weg. */
+function botsHolen(n){const R=S.R;if(!R)return;BOTS.filter(b=>!R.players.includes(b.id)).slice(0,n).forEach((b,i)=>setTimeout(()=>{if(S.R&&S.R.id===R.id&&S.R.status==='lobby')beitreten(R.id,b.id,{name:b.name,avatar:b.avatar})},300+i*350))}
+/* Bot schreibt nur, wenn der Raum noch so ist wie gedacht (f bekommt den frischen Stand, gibt Patch oder null). */
+const botTx=f=>S.fs.runTransaction(async tx=>{const s=await tx.get(S.ref);const d={...s.data(),id:s.id};const p=f(d);if(p)tx.update(S.ref,p)});
+async function botTakt(){
+ const R=S.R;if(!DEMO||!R||R.status!=='laeuft'||!S.ref)return;
+ const bots=aktive(R).filter(p=>p.startsWith('bot-'));if(!bots.length)return;
+ const ws=await S.ref.collection('geheim').doc('_leitung').get();const w=ws.exists?ws.data():null;if(!w||w.runde!==R.runde)return;
+ const zufall=()=>Math.random();const b0=pick(bots);
+ if(R.phase==='karten'){for(const b of bots)if(!(R.bereit||[]).includes(b)&&zufall()<.4)await S.ref.update({bereit:FV().arrayUnion(b)})}
+ else if(R.phase==='fragen'){
+
+  const seit=Date.now()-(R.phaseBis-(R.einst.minuten*60000));
+  const agentBot=bots.find(b=>w.agenten.includes(b));
+  if(agentBot&&seit>25000&&zufall()<.012){const o=zufall()<.5?w.ortId:pick(orteDerPartie(R)).id;await botTx(d=>LOGIK.ortTippErlaubt(d,agentBot)?{ortTipp:{von:agentBot,ort:o,ts:Date.now()}}:null)}
+  else if(seit>15000&&zufall()<.008){const gegen=pick(aktive(R).filter(p=>p!==b0));await botTx(d=>LOGIK.anklageStarten(d,b0,gegen,Date.now()).patch||null)}
+ }
+ else if(R.phase==='anklage'&&R.anklage){
+  const istAgent=w.agenten.includes(R.anklage.gegen);const start=R.anklage.start;
+  for(const b of bots){if(!LOGIK.darfStimmen(R,b)||typeof R.anklage.stimmen[b]==='boolean'||zufall()>.45)continue;
+   const ja=w.agenten.includes(b)?!istAgent:(istAgent?zufall()<.85:zufall()<.35);
+   await botTx(d=>d.phase==='anklage'&&d.anklage&&d.anklage.start===start?{[`anklage.stimmen.${b}`]:ja}:null)}
+ }
+ else if(R.phase==='abstimmung'){
+  for(const b of bots){if((R.gewaehlt||[]).includes(b)||zufall()>.4)continue;
+   const andere=aktive(R).filter(p=>p!==b);const ziel=zufall()<.55&&!w.agenten.includes(b)?w.agenten[0]:pick(andere);
+   await S.ref.collection('aktionen').doc(b).set({runde:R.runde,verdacht:ziel===b?andere[0]:ziel,ts:Date.now()});
+   await S.ref.update({gewaehlt:FV().arrayUnion(b)})}
+ }
+}
+
+/* ---------- 9. Ansichten ---------- */
+/* Online-Liste nur in Menü/Warteraum mitlesen (spart Datenbank-Lesezugriffe, siehe shared/firebase.js). */
+function presSteuern(){if(S.pres)(S.view.name==='menu'||S.view.name==='raum'?S.pres.resume():S.pres.pause())}
+function go(v){S.view=v;presSteuern();wachHalten(partieLaeuft());render()}
+function render(){
+ const n=S.view.name;document.body.classList.toggle('full',n==='spiel'||n==='tisch');renderTop();
+ /* Getippten Text, Fokus und Scroll behalten, wenn neu gezeichnet wird (z. B. jemand tritt bei). */
+ const vw=$('#view');const keep={};vw.querySelectorAll('input[id]').forEach(i=>{if(!i.readOnly)keep[i.id]=i.value});const fokus=document.activeElement&&document.activeElement.id;const st=vw.scrollTop;
+ vw.innerHTML=(VIEWS[n]||VIEWS.menu)(S.view);
+ for(const id in keep){const el=document.getElementById(id);if(el&&!el.value)el.value=keep[id]}
+ if(fokus){const el=document.getElementById(fokus);if(el&&el.tagName==='INPUT'){el.focus();try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}}}
+ /* Scroll nur behalten, wenn Ansicht und Phase gleich bleiben – bei neuer Phase (Akten, Fragerunde, Auflösung) nach oben. */
+ const schluessel=n+'|'+((S.R&&S.R.phase)||'')+'|'+((S.R&&S.R.runde)||'')+'|'+((S.T&&S.T.phase)||'');
+ if((n==='raum'||n==='spiel'||n==='tisch')&&schluessel===S.letzteAnsicht)vw.scrollTop=st;else vw.scrollTop=0;
+ S.letzteAnsicht=schluessel;
+
+ uhr();
+}
+function renderTop(){
+ $('#top').innerHTML=`<div class="top-l"><a class="xbtn" href="../" aria-label="Zurück zu allen Spielen">‹</a><div class="logo">AGENTEN<span>CLASH</span></div></div>
+ <div class="top-r">${S.online&&!DEMO?`<span class="chip"><i class="live"></i>${S.onlineIds.size+1}</span>`:''}${S.stand?`<span class="chip">🪙 ${fmt(muenzenGesamt())}</span><span class="chip gold">⭐ ${fmt(S.stand.punkte)}</span>`:''}</div>`;
+}
+const avHTML=inf=>`<span class="av">${avatarSVG((inf||{}).avatar)}</span>`;
+const mmss=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
+function holeProfil(){openOverlay(`<h3>Erst ein Charakter</h3><p>Leg im Hub deinen Charakter an, dann kannst du mit Freunden spielen. Mit <b>einem Handy</b> geht’s auch ohne.</p><div class="acts"><a class="btn block" href="../">Zum Hub</a><button class="btn ghost block" data-a="tisch">📱 Ein-Handy-Modus</button><button class="btn ghost block" data-a="closeOvl">Später</button></div>`)}
+function noticeHTML(){
+ if(DEMO)return `<div class="notice"><b>Testmodus.</b> Echter Ablauf mit Bots, aber ohne Datenbank – nach dem Neuladen ist alles weg. Tipp: 1 Minute Fragezeit einstellen.</div>`;
+ if(!S.online)return `<div class="notice"><b>Offline.</b> Mit Freunden online brauchst du Internet. Der Ein-Handy-Modus geht trotzdem.</div>`;
+ if(!(S.me&&S.me.name))return `<div class="notice"><b>Noch kein Charakter.</b> Leg ihn im Hub an. <a href="../" style="color:var(--sky)">Zum Hub</a> – oder spiel mit einem Handy.</div>`;
+ return '';
+}
+/* Ein-/Ausschalter für Pakete (Warteraum und Ein-Handy). */
+function paketeHTML(gewaehlt,aktion,darf){
+ return `<div class="pakete">${INHALTE.PAKETE.map(p=>{const on=gewaehlt.includes(p.id);
+  return `<button class="paket${on?' on':''}" style="--p1:${p.farbe[0]};--p2:${p.farbe[1]}" data-a="${aktion}" data-v="${p.id}" ${darf?'':'disabled'} aria-pressed="${on}"><span class="pe">${p.emoji}</span><span>${esc(p.name)}<small>${p.orte.length} Orte</small></span></button>`}).join('')}</div>
+ <p class="muted" style="font-size:13px;margin:8px 2px 0">${INHALTE.orteVon(gewaehlt).length} Orte im Spiel</p>`;
+}
+function einstHTML(e,aktion,darf,spieler){
+ const seg=(k,werte,txt)=>`<div class="seg">${werte.map(v=>`<button class="${e[k]===v?'on':''}" data-a="${aktion}" data-k="${k}" data-v="${v}" ${darf?'':'disabled'}>${txt(v)}</button>`).join('')}</div>`;
+ return `<div class="lbl" style="margin-top:4px">Runden</div>${seg('runden',LOGIK.RUNDEN_WAHL,v=>v)}
+ <div class="lbl">Fragezeit pro Runde</div>${seg('minuten',MINUTEN,v=>v+' Min.')}
+ <div class="lbl">Agenten <small style="text-transform:none;letter-spacing:0">(2 erst ab ${LOGIK.AB_ZWEI_AGENTEN} Spielern)</small></div>${seg('agenten',[1,2],v=>v===1?'🕵️ 1 Agent':`🕵️🕵️ 2 Agenten${spieler<LOGIK.AB_ZWEI_AGENTEN?' (ab 8)':''}`)}`;
+}
+/* Geheimakte. g = Geheimdokument ({agent, ort, rolle, codewort, nr, agentenZahl}) oder null (noch nicht da). */
+function akteHTML(g,name,avatar,runde){
+ const offen=S.halten&&!!g;
+ if(!g)return `<div class="akte leer"><div class="deckel"><div class="titel">AKTE WIRD ZUGESTELLT</div><div class="fp">⏳</div><b>Einen Moment …</b></div></div>`;
+ const agent=!!g.agent;
+ const innen=agent?`<div class="kz"><span>DIENSTAUSWEIS</span><span>NR. ${g.nr||'0000'}</span></div>
+   <div class="foto"><i></i><i></i><i></i><i></i>${avHTML({avatar})}</div>
+   <div class="felder"><div class="feld"><small>Deckname</small><b>${esc(name)}</b></div><div class="feld"><small>Einsatzort</small><b class="ortn">??? UNBEKANNT</b></div>
+    <div class="feld"><small>Auftrag</small><b style="font-size:15px">Finde heraus, wo ihr seid – und fall nicht auf.${g.agentenZahl>1?' Ihr seid zu zweit, kennt euch aber nicht.':''}</b></div></div>
+   <div class="fuss"><span>CODEWORT: ${esc(g.codewort||'')}</span><span>RUNDE ${runde}</span></div><div class="stempel">DU BIST DER AGENT</div>`
+  :`<div class="kz"><span>DIENSTAUSWEIS</span><span>NR. ${g.nr||'0000'}</span></div>
+   <div class="foto"><i></i><i></i><i></i><i></i>${avHTML({avatar})}</div>
+   <div class="felder"><div class="feld"><small>Name</small><b>${esc(name)}</b></div><div class="feld"><small>Einsatzort</small><b class="ortn">${esc((g.ort||{}).emoji||'')} ${esc((g.ort||{}).name||'')}</b></div>
+    <div class="feld"><small>Tarnrolle</small><b>${esc(g.rolle||'')}</b></div></div>
+   <div class="fuss"><span>CODEWORT: ${esc(g.codewort||'')}</span><span>RUNDE ${runde}</span></div><div class="stempel">VERTRAULICH</div>`;
+ return `<div class="akte${offen?' offen':''}${agent?' agent':''}" data-halten="1" tabindex="0" role="button" aria-label="Geheimakte – gedrückt halten zum Ansehen">
+  <div class="deckel"><div class="stempel">STRENG GEHEIM</div><div class="titel">AKTE NR. ${g.nr||'0000'}</div><div class="fp">👆</div><b>Gedrückt halten zum Ansehen</b><small>Nicht dem Nachbarn zeigen!</small></div>
+  <div class="ausweis">${innen}</div></div>`;
+}
+/* Spickzettel: alle Orte der Pakete, antippen = durchstreichen. Gemerkt je Raum und Runde. */
+const spickKey=k=>KEY('spick_'+k);
+function spickHTML(pakete,k){
+ const weg=LS.get(spickKey(k),[]);
+ return `<div class="sec2">📋 Spickzettel <small>antippen = durchstreichen</small></div><div class="spick">${INHALTE.PAKETE.filter(p=>pakete.includes(p.id)).map(p=>`<h4>${p.emoji} ${esc(p.name)}</h4><div class="og">${p.orte.map(o=>`<button class="${weg.includes(o.id)?'weg':''}" data-a="spick" data-k="${esc(k)}" data-v="${o.id}"><span>${o.emoji}</span><span>${esc(o.name)}</span></button>`).join('')}</div>`).join('')}</div>`;
+}
+/* Ortswahl für den Agenten („Ich weiß den Ort!“). */
+function ortWahlHTML(pakete,k,aktion){
+ const weg=LS.get(spickKey(k),[]);
+ return `<div class="ortwahl">${INHALTE.orteVon(pakete).map(o=>`<button class="${weg.includes(o.id)?'weg':''}" data-a="${aktion}" data-v="${o.id}"><span>${o.emoji}</span><span>${esc(o.name)}</span></button>`).join('')}</div>`;
+}
+/* Spielerleiste mit Punkten und Markierungen (✔ bereit, 🎤 fängt an, ⚖️ angeklagt, 🗳️ hat gewählt). */
+function spielerHTML(){
+ const R=S.R;if(!R)return '';const an=R.anklage;
+ return R.players.map(p=>{const inf=infoVon(R,p);
+  const weg=(R.weg||[]).includes(p);const mk=(R.phase==='abstimmung'&&(R.gewaehlt||[]).includes(p))?'🗳️':(an&&an.gegen===p)?'⚖️':(R.phase==='karten'&&(R.bereit||[]).includes(p))?'✔':p===R.starter&&R.phase==='fragen'?'🎤':'';
+  return `<div class="sp${p===S.uid?' ich':''}${weg?' weg':''}${p===R.starter&&R.phase==='fragen'?' starter':''}">${avHTML(inf)}<span class="nm">${esc(inf.name)}</span><span class="pt">${fmt((R.punkte||{})[p]||0)}</span>${mk?`<span class="mk">${mk}</span>`:''}</div>`}).join('');
+}
+
+/* Enthüllung (Live und Ein-Handy): erst Trommelwirbel, dann Ort, Agent(en), Urteil, Punkte, Rollen. */
+function enthuellungHTML(erg,nameF,avF,bis,ges,weiterKnopf){
+ const E=S.enthuellung;
+ if(E&&!E.gezeigt&&Date.now()<E.ab)return `<div class="panel enth trommel voll"><div class="ordner">🗂️</div><h3>Die Akten werden geöffnet …</h3><p>Trommelwirbel! 🥁</p></div>`;
+ const urteil=erg.sieger==='dorf'?'<span class="urteil dorf">DORF GEWINNT</span>':erg.sieger==='agent'?`<span class="urteil agent">${(erg.agenten||[]).length>1?'AGENTEN GEWINNEN':'AGENT GEWINNT'}</span>`:'<span class="urteil keiner">KEINE WERTUNG</span>';
+ let detail=GRUND_TEXT[erg.grund]||'';
+ if(erg.grund==='enttarnt')detail=`${esc(nameF(erg.anklaeger))} hat richtig angeklagt – einstimmig!`;
+ if(erg.grund==='fehlanklage')detail=`${esc(nameF(erg.angeklagter))} war unschuldig. ${GRUND_TEXT.fehlanklage}`;
+ if(erg.grund==='ortFalsch'){const o=INHALTE.ort(erg.tippOrt);detail=`Getippt: ${o?esc(o.emoji+' '+o.name):'?'} – daneben!`}
+ if(erg.grund==='unentdeckt'&&erg.verdacht)detail=`Ihr habt ${esc(nameF(erg.verdacht))} verdächtigt – falsch!`;
+ if(erg.grund==='unentdeckt'&&!erg.verdacht)detail='Keine klare Mehrheit – der Agent entkommt.';
+ const pl=Object.keys(erg.rollen||{}).sort((a,b)=>((erg.punkte||{})[b]||0)-((erg.punkte||{})[a]||0)).map(p=>{const ag=(erg.agenten||[]).includes(p);
+  return `<div class="z${ag?' ag':''}">${avHTML({avatar:avF(p)})}<span>${esc(nameF(p))}</span><span class="r">${ag?'🕵️ Agent':esc(erg.rollen[p]||'')}</span><b>+${(erg.punkte||{})[p]||0}</b></div>`}).join('');
+ return `<div class="panel enth voll"><p style="margin:0">Der Ort war</p><div class="ortgross">${esc(erg.ort.emoji)}</div><div class="ortname">${esc(erg.ort.name)}</div>
+  <p style="margin-top:10px">${(erg.agenten||[]).length>1?'Die Agenten waren':'Der Agent war'}</p>
+  <div class="agenten">${(erg.agenten||[]).map(a=>`<div class="a">${avHTML({avatar:avF(a)})}<span>${esc(nameF(a))}</span></div>`).join('')}</div>
+  ${urteil}<p style="margin-top:10px">${detail}</p>
+  <div class="plist">${pl}</div>
+  ${bis?`<div class="balken"><i data-bis="${bis}" data-ges="${ges}" data-fmt="bar"></i></div>`:''}${weiterKnopf||''}</div>`;
+}
+function ringHTML(bis,ges){return `<div class="ring"><svg viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="28"/><circle class="fg" cx="32" cy="32" r="28" stroke-dasharray="175.9" data-bis="${bis}" data-ges="${ges}" data-fmt="ring"/></svg><b data-bis="${bis}">${Math.ceil(Math.max(0,bis-Date.now())/1000)}</b></div>`}
+
+const VIEWS={
+loading(){return `<div class="loading"><div class="spinq">🕵️</div><p class="muted">Akten werden sortiert …</p></div>`},
+menu(){
+ const st={...LOGIK.neuStand(),...(S.stand||{})};
+ const inv=Object.values(S.invites).filter(r=>r.status==='lobby'&&!r.players.includes(S.uid)&&Date.now()-(r.createdAt||0)<3600e3);
+ const lauf=Object.values(S.myGames).filter(r=>(r.status==='lobby'||r.status==='laeuft')&&!(r.weg||[]).includes(S.uid)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+ const tisch=LS.get(KEY('tisch'),null);const tischLaeuft=tisch&&tisch.phase&&!['setup','ende'].includes(tisch.phase);
+ return `<div class="hero"><div class="hero-logo">AGENTEN<span>CLASH</span></div><div class="unter">Einer von euch weiß nicht, wo ihr seid.</div></div>
+ ${noticeHTML()}
+ ${inv.map(r=>{const h=infoVon(r,r.host);return `<div class="row" style="margin-top:12px;border-color:var(--gold)">${avHTML(h)}<div class="mid"><div class="t1">${esc(h.name)} lädt dich ein!</div><div class="t2">Agenten-Raum · ${r.players.length} Spieler</div></div><button class="btn small coral" data-a="beitreten" data-v="${esc(r.id)}">Rein da</button></div>`}).join('')}
+ ${lauf.map(r=>`<button class="row" style="margin-top:10px" data-a="oeffne" data-v="${esc(r.id)}"><span style="font-size:28px">${r.status==='lobby'?'🚪':'🕵️'}</span><div class="mid"><div class="t1">${r.status==='lobby'?'Raum wartet':'Partie läuft'} · Code ${esc(r.code||'')}</div><div class="t2">${r.players.map(p=>esc(nameVon(r,p))).join(', ')}</div></div><span class="tag go">Weiter</span></button>`).join('')}
+ ${tischLaeuft?`<button class="row" style="margin-top:10px;border-color:var(--mint)" data-a="tischWeiter"><span style="font-size:28px">📱</span><div class="mid"><div class="t1">Ein-Handy-Partie fortsetzen</div><div class="t2">Runde ${tisch.runde} von ${tisch.einst.runden} · ${tisch.namen.length} Spieler</div></div><span class="tag go">Weiter</span></button>`:''}
+ <div class="modes">
+  <button class="mode wide" style="--g1:#4A5568;--g2:#1F2A44;--sh:#0B1222" data-a="neuerRaum" ${!S.online?'disabled':''}><div><span class="big">🕵️</span></div><div><h3>Neue Partie</h3><p>Raum aufmachen, Code ansagen, jeder spielt am eigenen Handy. ${MIN_SPIELER}–${MAX_SPIELER} Spieler.</p></div></button>
+  <button class="mode wide" style="--g1:#C8323C;--g2:#7A141C;--sh:#3E0A0E" data-a="tisch"><div><span class="big">📱</span></div><div><h3>Ein Handy für alle</h3><p>Ohne Internet und ohne Profil: Namen eintippen, Handy reihum weitergeben.</p></div></button>
+ </div>
+ <form class="codebox" id="codeForm"><input id="codeIn" class="inp" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Raum-Code"><button class="btn" ${!S.online?'disabled':''}>Beitreten</button></form>
+ <h2 class="sec">Deine Bilanz</h2>
+ <div class="stats"><div class="stat"><b>${st.siege}</b><span>Siege</span></div><div class="stat"><b>${st.spiele}</b><span>Partien</span></div><div class="stat"><b>${st.alsAgent}</b><span>Als Agent</span></div><div class="stat"><b>${st.agentSiege}</b><span>Agent gewonnen</span></div><div class="stat"><b>${st.enttarnt}</b><span>Enttarnt</span></div><div class="stat"><b>${fmt(st.punkte)}</b><span>Hub-Punkte</span></div></div>
+ <h2 class="sec">So geht’s</h2>
+ <div class="empty" style="text-align:left;line-height:1.55">Alle bekommen geheim <b>denselben Ort</b> und eine Rolle dort – nur der <b>Agent</b> nicht. Reihum stellt ihr euch Fragen („Was riecht man hier?“). Antwortet so, dass die anderen merken, dass ihr Bescheid wisst – aber der Agent nichts verrät.<br>
+ ⚖️ <b>Anklage:</b> einmal pro Runde. Stimmen alle anderen zu, wird aufgedeckt. Agent erwischt → Dorf gewinnt, sonst gewinnt der Agent.<br>
+ 🎯 <b>Agent:</b> Kennst du den Ort? Tipp ihn an – richtig gewinnt, falsch verliert.<br>
+ ⏱️ <b>Zeit um:</b> jeder tippt verdeckt einen Verdächtigen, die Mehrheit entscheidet.<br>
+ <b>Punkte:</b> Agent gewinnt 4 · Dorf je 1, Ankläger +2, richtiger Tipp am Ende +1.<br><b>Münzen:</b> Sieger 5 🪙, alle anderen 1 🪙 (nur online).</div>
+ <div style="display:grid;gap:8px;margin-top:12px"><button data-a="togTon" style="display:flex;align-items:center;justify-content:space-between;background:var(--surface);border-radius:16px;padding:12px 14px;width:100%;font-weight:900;min-height:48px">🔊 Ton <span class="tag">${LS.get(KEY('ton'),true)?'an':'aus'}</span></button></div>`;
+},
+raum(){
+ const R=S.R;if(!R)return VIEWS.loading();
+ const url=`${location.origin}${location.pathname}#tisch-${R.id}`;const host=R.host===S.uid;
+ const freunde=DEMO?BOTS.filter(b=>!R.players.includes(b.id)).map(b=>[b.id,b]):Object.entries(S.profiles).filter(([id,p])=>id!==S.uid&&p&&p.name&&!R.players.includes(id)).sort((a,b)=>(S.onlineIds.has(b[0])?1:0)-(S.onlineIds.has(a[0])?1:0));
+ const slots=[...R.players.map(p=>`<div class="pslot">${p===R.host?'<span class="kr">👑</span>':''}${avHTML(infoVon(R,p))}<span class="nm">${esc(nameVon(R,p))}</span></div>`),...Array(Math.max(0,4-R.players.length)).fill('<div class="pslot leer"><span class="av">?</span><span class="nm">frei</span></div>')];
+ const genug=R.players.length>=MIN_SPIELER;
+ return `<div class="raum"><div class="qtop"><button class="xbtn" data-a="verlassenFrage" aria-label="Verlassen">‹</button><div class="qlabel" style="font-size:20px">Agenten-Raum</div><span style="width:42px"></span></div>
+ <div class="raumcode"><small>Raum-Code – am Tisch ansagen</small><b>${esc(R.code||'????')}</b><small style="margin-top:2px;text-transform:none;letter-spacing:0">Die anderen tippen ihn im Menü unter „Beitreten“ ein.</small></div>
+ <h2 class="sec">Mitspieler <small>${R.players.length} / ${MAX_SPIELER}</small></h2><div class="pgrid">${slots.join('')}</div>
+ ${DEMO&&host?`<button class="btn ghost block" style="margin-top:12px;min-height:52px" data-a="botsHolen">🤖 Bots dazuholen</button>`:''}
+ <h2 class="sec">Einstellungen ${host?'':'<small>legt der Gastgeber fest</small>'}</h2>${einstHTML(R.einst,'einst',host,R.players.length)}
+ <h2 class="sec">Pakete ${host?'<small>antippen zum An-/Abwählen</small>':'<small>wählt der Gastgeber</small>'}</h2>${paketeHTML(R.einst.pakete||[],'paket',host)}
+ <h2 class="sec">Jemand fehlt noch? <small>Link oder Einladung</small></h2>
+ <div class="teilreihe"><button class="btn small" data-a="teilen">🔗 Link teilen</button><a class="btn small mint" href="https://wa.me/?text=${encodeURIComponent(`${myName()} lädt dich zu Agentenclash ein! 🕵️ Code ${R.code}: ${url}`)}" target="_blank" rel="noopener">📲 WhatsApp</a></div>
+ <input id="invUrl" class="inp" readonly value="${esc(url)}" style="font-size:13px;margin-top:10px" aria-label="Einladungslink">
+ <div class="list" style="margin-top:10px">${freunde.length?freunde.slice(0,16).map(([id,p])=>{const eing=(R.invited||[]).includes(id);const on=DEMO||S.onlineIds.has(id);return `<div class="row"><span class="avwrap"><span class="av" style="width:42px;height:42px">${avatarSVG(p.avatar)}</span>${on?'<i class="ondot"></i>':''}</span><div class="mid"><div class="t1">${esc(p.name)}</div><div class="t2">${DEMO?'Bot':on?'online':'nicht online'}</div></div><button class="btn small${eing?' ghost':''}" data-a="einladen" data-v="${esc(id)}" ${eing?'disabled':''}>${eing?'Eingeladen':'Einladen'}</button></div>`}).join(''):'<div class="empty">Alle Freunde sind schon drin – oder sag den Code an.</div>'}</div>
+ <div class="startbar">${host?`<button class="btn big block" data-a="starten" ${genug?'':'disabled'}>${genug?`🕵️ Akten verteilen! (${R.players.length})`:`Warte auf Mitspieler (mind. ${MIN_SPIELER}) …`}</button>`:`<div class="empty">Warte, bis <b>${esc(nameVon(R,R.host))}</b> startet …</div>`}</div></div>`;
+},
+spiel(){
+ const R=S.R;if(!R)return VIEWS.loading();
+ const G=S.geheim&&S.geheim.runde===R.runde?S.geheim:null;const akt=aktive(R);const ich=S.uid;const ph=R.phase;
+ const uhrBox=ph==='fragen'?`<div class="uhr"><b data-bis="${R.phaseBis}" data-fmt="mmss" data-knapp="30">${mmss(R.phaseBis-Date.now())}</b></div>`
+  :ph==='anklage'?`<div class="uhr pause">⏸ ${mmss(R.rest)}</div>`:(ph==='karten'||ph==='abstimmung')?`<div class="uhr"><b data-bis="${R.phaseBis}" data-fmt="mmss" data-knapp="10">${mmss(R.phaseBis-Date.now())}</b></div>`:'';
+ const phaseName={karten:'Akten ansehen',fragen:'Fragerunde',anklage:'Anklage!',abstimmung:'Schlussabstimmung',aufloesung:'Auflösung'}[ph]||'';
+ const kopf=`<div class="kopf"><button class="ibtn" data-a="spielMenu" aria-label="Menü">‹</button><div class="binfo"><b>Runde ${R.runde} / ${R.einst.runden}</b><small>${phaseName}${R.agentenZahl>1?' · 2 Agenten':''}</small></div>${uhrBox}</div>`;
+ let oben='';
+ if(ph==='karten'){const ok=(R.bereit||[]).includes(ich);
+  oben=`<div class="banner2 gold voll"><span class="gr">🗂️</span><div>Neue Akten! Halte deine Akte gedrückt, merk dir alles – dann <b>bereit</b>. (${(R.bereit||[]).length}/${akt.length} bereit)</div></div>`;
+  oben+=`${akteHTML(G,myName(),myAvatar(),R.runde)}<div class="halt-tipp">Loslassen = Akte wieder zu</div>
+   <button class="btn big ${ok?'ghost':'mint'}" data-a="bereit" ${ok||!G?'disabled':''} style="margin-top:0">${ok?'✔ Bereit – warte auf die anderen':'✔ Gemerkt, bereit!'}</button>`;
+ }
+ else if(ph==='fragen'){
+  const st=R.starter;const agent=G&&G.agent;const verbraucht=(R.angeklagt||[]).includes(ich);
+  oben=`<div class="banner2 voll"><span class="gr">🎤</span><div>${st===ich?'<b>Du fängst an!</b> Stell jemandem eine Frage.':`<b>${esc(nameVon(R,st))}</b> fängt an und fragt jemanden.`} Wer gefragt wurde, fragt als Nächstes.</div></div>
+  ${R.ortTipp?`<div class="panel anklage voll"><h3>🎯 ${esc(nameVon(R,R.ortTipp.von))} tippt auf einen Ort …</h3><p>Gleich wird aufgelöst!</p></div>`:''}
+  <div class="aktionen voll"><button class="btn ghost" data-a="frage">🎲 Beispielfrage</button><button class="btn coral" data-a="anklageWahl" ${verbraucht||R.ortTipp?'disabled':''}>${verbraucht?'⚖️ Verbraucht':'⚖️ Anklagen'}</button>
+   ${agent?`<button class="btn rot wide" data-a="ortWahl" ${R.ortTipp?'disabled':''}>🎯 Ich weiß den Ort!</button>`:''}</div>
+  ${akteHTML(G,myName(),myAvatar(),R.runde)}<div class="halt-tipp">Gedrückt halten = Akte ansehen</div>`;
+ }
+ else if(ph==='anklage'&&R.anklage){
+  const an=R.anklage;const s=LOGIK.anklageStand(an,akt);const darf=LOGIK.darfStimmen(R,ich);const meine=an.stimmen[ich];
+  oben=`<div class="panel anklage voll"><h3>⚖️ ANKLAGE!</h3><p><b style="color:var(--ink)">${esc(nameVon(R,an.von))}</b> beschuldigt</p>
+   <div class="spot">${avHTML(infoVon(R,an.gegen))}</div><h3 style="font-size:26px">${esc(nameVon(R,an.gegen))}</h3>
+   <p>${an.gegen===ich?'Bist du':'Ist '+esc(nameVon(R,an.gegen))} ${R.agentenZahl>1?'ein':'der'} Agent? Alle anderen müssen zustimmen.</p>${ringHTML(R.phaseBis,LOGIK.ZEITEN.anklage)}
+   <div class="stimmen">${s.waehler.map(p=>`<span class="st${an.stimmen[p]===true?' ja':an.stimmen[p]===false?' nein':''}">${avHTML(infoVon(R,p))}${an.stimmen[p]===true?'👍':an.stimmen[p]===false?'👎':'…'}</span>`).join('')}</div>
+   ${an.gegen===ich?'<p style="color:var(--ink)">Alle stimmen über dich ab … 😬 Verteidige dich!</p>':darf&&typeof meine!=='boolean'?`<div class="janein"><button class="btn mint" data-a="stimme" data-v="ja">👍 Ja, Agent!</button><button class="btn rot" data-a="stimme" data-v="nein">👎 Nein</button></div>`:`<p>Deine Stimme: ${meine?'👍 Ja':'👎 Nein'} · warte auf ${s.offen.length} …</p>`}</div>
+   ${akteHTML(G,myName(),myAvatar(),R.runde)}`;
+ }
+ else if(ph==='abstimmung'){
+  const schon=(R.gewaehlt||[]).includes(ich);const andere=akt.filter(p=>p!==ich);const w=S.wahl&&S.wahl.fuer===R.runde+R.phase?S.wahl.ziel:null;
+  oben=`<div class="panel voll" style="border-color:var(--gold)"><h3>🗳️ Zeit ist um!</h3><p>Wer ist ${R.agentenZahl>1?'einer der Agenten':'der Agent'}? Jeder tippt verdeckt – die Mehrheit entscheidet.</p>${ringHTML(R.phaseBis,LOGIK.ZEITEN.abstimmung)}
+   ${schon?`<p style="color:var(--ink)">✔ Deine Stimme ist abgegeben (geheim). ${(R.gewaehlt||[]).length}/${akt.length} haben gewählt.</p>`
+   :`<div class="waehle">${andere.map(p=>`<button class="wahlk${w===p?' on':''}" data-a="waehle" data-v="${esc(p)}">${avHTML(infoVon(R,p))}<span>${esc(nameVon(R,p))}</span></button>`).join('')}</div>
+     <button class="btn big rot" data-a="schlussStimme" ${w?'':'disabled'}>${w?`🗳️ ${esc(nameVon(R,w))} wählen`:'Erst jemanden antippen'}</button>`}</div>
+   ${akteHTML(G,myName(),myAvatar(),R.runde)}`;
+ }
+ else if(ph==='aufloesung'&&R.ergebnis){
+  const weiter=ichLeite(R)?`<button class="btn ghost block" style="margin-top:12px" data-a="weiter">${R.runde>=R.einst.runden?'🏁 Zum Endstand':'⏭ Nächste Runde'}</button>`:'';
+  oben=enthuellungHTML(R.ergebnis,p=>nameVon(R,p),p=>infoVon(R,p).avatar,R.phaseBis,LOGIK.ZEITEN.aufloesung,weiter);
+ }
+ return `<div class="spiel">${kopf}${oben}
+  <div class="voll"><div class="sec2">👥 Mitspieler <small>Punkte</small></div><div class="sgrid" id="spieler">${spielerHTML()}</div></div>
+
+  ${ph!=='aufloesung'?`<div class="voll">${spickHTML(R.einst.pakete||[],R.id+'_'+R.runde)}</div>`:''}</div>`;
+},
+ende(){
+ const R=S.R;if(!R)return VIEWS.loading();const erg=S.letztesErg;
+ const sc=aktive(R).map(p=>[p,(R.punkte||{})[p]||0]).sort((a,b)=>b[1]-a[1]);const ich=R.winner===S.uid;
+ const pod=[1,0,2].map(i=>sc[i]?`<div class="pod p${i+1}">${avHTML(infoVon(R,sc[i][0]))}<span class="nm">${esc(nameVon(R,sc[i][0]))}</span><span class="sc">${fmt(sc[i][1])}</span><div class="blk">${['🥇','🥈','🥉'][i]}</div></div>`:'').join('');
+ return `<div class="res"><div style="font-size:56px">${ich?'🏆':'🕵️'}</div><h1>${R.winner==='remis'?'Unentschieden!':ich?'Du gewinnst!':`${esc(nameVon(R,R.winner))} gewinnt!`}</h1>
+  <p class="lead">${erg?`+${fmt(erg.pts)} Hub-Punkte · <b style="color:var(--gold)">+${erg.coins} 🪙</b>`:'Partie vorbei'}</p>
+  <div class="podium">${pod}</div>
+  <div class="list" style="margin-top:14px;text-align:left">${sc.slice(3).map(([p,v],i)=>`<div class="row">${avHTML(infoVon(R,p))}<div class="mid"><div class="t1">${i+4}. ${esc(nameVon(R,p))}</div></div><span class="end">${fmt(v)}</span></div>`).join('')}</div>
+  ${verlaufHTML(R.verlauf||[],p=>nameVon(R,p))}
+  <div class="acts"><button class="btn big" data-a="revanche">🔁 Nochmal mit allen</button><button class="btn ghost block" data-a="zumMenu">Zum Menü</button></div></div>`;
+},
+tisch(){
+ const T=S.T;if(!T)return VIEWS.menu();const ids=tIds(T);
+ const kopf=(titel,unter,mitUhr)=>`<div class="kopf"><button class="ibtn" data-a="tischMenu" aria-label="Menü">‹</button><div class="binfo"><b>${titel}</b><small>${unter||''}</small></div>${mitUhr||''}</div>`;
+ if(T.phase==='setup'){const darf=true;
+  return `<div class="spiel">${kopf('📱 Ein Handy für alle','ohne Internet · ohne Profil')}
+  <div class="banner2 voll"><span class="gr">✍️</span><div>Tragt alle Namen ein (${MIN_SPIELER}–${MAX_SPIELER}). Danach geht das Handy reihum – jeder sieht kurz seine Akte.</div></div>
+  <form class="crow voll" id="tischForm"><input id="tName" class="inp" maxlength="16" autocomplete="off" placeholder="Name" aria-label="Name"><button class="sendb" aria-label="Hinzufügen">＋</button></form>
+  <div class="namen voll">${T.namen.map((n,i)=>`<div class="row"><span class="nr">${i+1}</span><div class="mid"><div class="t1">${esc(n)}</div></div><button class="ibtn" data-a="tischWeg" data-v="${i}" aria-label="${esc(n)} entfernen">✕</button></div>`).join('')||'<div class="empty">Noch keine Namen.</div>'}</div>
+  <div class="voll"><div class="sec2">Pakete</div>${paketeHTML(T.einst.pakete,'tischPaket',darf)}</div>
+  <div class="voll">${einstHTML(T.einst,'tischEinst',darf,T.namen.length)}</div>
+  <button class="btn big voll" data-a="tischStart" ${T.namen.length>=MIN_SPIELER?'':'disabled'}>🕵️ Akten verteilen (${T.namen.length})</button></div>`}
+ const titel=`Runde ${T.runde} / ${T.einst.runden}`;
+ if(T.phase==='weitergeben'){const n=T.namen[T.idx];
+  return `<div class="spiel">${kopf(titel,`Akte ${T.idx+1} von ${T.namen.length}`)}<div class="weitergabe voll"><div class="hand">🤲</div><h2>Gib das Handy an<br><b>${esc(n)}</b></h2><p class="lead">Nur ${esc(n)} darf jetzt hinsehen.</p>
+   <button class="btn big" data-a="tischIchBins">Ich bin ${esc(n)} 👋</button></div></div>`}
+ if(T.phase==='karte'){const id=ids[T.idx];const g=T.geheim[id];
+  return `<div class="spiel">${kopf(titel,`Akte von ${esc(T.namen[T.idx])}`)}<div class="voll">${akteHTML(g,T.namen[T.idx],null,T.runde)}</div><div class="halt-tipp voll">Gedrückt halten, merken, loslassen.</div>
+   <button class="btn big voll ${T.gesehen?'mint':'ghost'}" data-a="tischGesehen" ${T.gesehen?'':'disabled'}>${T.idx+1<T.namen.length?`✔ Gemerkt – weiter an ${esc(T.namen[T.idx+1])}`:'✔ Gemerkt – Handy in die Mitte'}</button></div>`}
+ if(T.phase==='timer'){
+  const uhrTxt=T.pause?mmss(T.rest):mmss(T.phaseBis-Date.now());
+  return `<div class="spiel">${kopf(titel,T.agentenZahl>1?'2 Agenten':'1 Agent')}
+   <div class="riesenuhr voll${T.pause?' pause':''}">${T.pause?`⏸ ${uhrTxt}`:`<span data-bis="${T.phaseBis}" data-fmt="mmss" data-knapp="30">${uhrTxt}</span>`}</div>
+   <div class="banner2 voll"><span class="gr">🎤</span><div><b>${esc(tName(T,T.starter))}</b> fängt an und fragt jemanden. Wer gefragt wurde, fragt als Nächstes.</div></div>
+   <div class="aktionen voll"><button class="btn ghost" data-a="frage">🎲 Beispielfrage</button><button class="btn ghost" data-a="tischPauseKnopf">${T.pause?'▶️ Weiter':'⏸ Pause'}</button>
+    <button class="btn coral" data-a="tischAnklage">⚖️ Anklage</button><button class="btn rot" data-a="tischOrt">🎯 Agent kennt den Ort</button>
+    <button class="btn dunkel wide" data-a="tischSchluss">⏱️ Zeit vorbei – abstimmen</button></div>
+   <div class="voll">${spickHTML(T.einst.pakete,'tisch_'+T.runde)}</div></div>`}
+ if(T.phase==='schluss'){
+  return `<div class="spiel">${kopf(titel,'Schlussabstimmung')}<div class="panel voll" style="border-color:var(--gold)"><h3>🗳️ Zeit ist um!</h3><p>Zählt bis drei und zeigt <b style="color:var(--ink)">gleichzeitig</b> auf euren Verdächtigen. Wer hat die meisten Finger?</p>
+   <div class="waehle">${ids.map(p=>`<button class="wahlk" data-a="tischMehrheit" data-v="${p}"><span style="font-size:30px">🫵</span><span>${esc(tName(T,p))}</span></button>`).join('')}</div>
+   <button class="btn ghost block" style="margin-top:12px" data-a="tischMehrheit" data-v="">🤷 Keine klare Mehrheit</button></div></div>`}
+ if(T.phase==='aufloesung'&&T.ergebnis){
+  return `<div class="spiel">${kopf(titel,'Auflösung')}${enthuellungHTML(T.ergebnis,p=>tName(T,p),()=>null,0,0,`<button class="btn big" data-a="tischNaechste">${T.runde>=T.einst.runden?'🏁 Endstand':'▶️ Nächste Runde'}</button>`)}
+   <div class="voll"><div class="sec2">Zwischenstand</div><div class="plist">${ids.slice().sort((a,b)=>(T.punkte[b]||0)-(T.punkte[a]||0)).map(p=>`<div class="z"><span>${esc(tName(T,p))}</span><span class="r"></span><b>${T.punkte[p]||0}</b></div>`).join('')}</div></div></div>`}
+ if(T.phase==='ende'){
+  const sc=ids.map(p=>[p,T.punkte[p]||0]).sort((a,b)=>b[1]-a[1]);const sieger=LOGIK.partieSieger(T.punkte,ids);
+  const pod=[1,0,2].map(i=>sc[i]?`<div class="pod p${i+1}"><span class="av">${['🥇','🥈','🥉'][i]}</span><span class="nm">${esc(tName(T,sc[i][0]))}</span><span class="sc">${sc[i][1]}</span><div class="blk"></div></div>`:'').join('');
+  return `<div class="res"><div style="font-size:56px">🏆</div><h1>${sieger==='remis'?'Unentschieden!':`${esc(tName(T,sieger))} gewinnt!`}</h1><p class="lead">Ein-Handy-Partie · ohne Münzen</p><div class="podium">${pod}</div>
+   <div class="list" style="margin-top:14px;text-align:left">${sc.slice(3).map(([p,v],i)=>`<div class="row"><div class="mid"><div class="t1">${i+4}. ${esc(tName(T,p))}</div></div><span class="end">${v}</span></div>`).join('')}</div>
+   ${verlaufHTML(T.verlauf,p=>tName(T,p))}
+   <div class="acts"><button class="btn big" data-a="tischNochmal">🔁 Nochmal, gleiche Namen</button><button class="btn ghost block" data-a="tischEnde">Zum Menü</button></div></div>`}
+ return VIEWS.menu();
+}
+};
+function verlaufHTML(verlauf,nameF){
+ if(!verlauf.length)return '';
+ return `<table class="verlauf">${verlauf.map(v=>{const o=INHALTE.ort(v.ort);return `<tr><td>${v.runde}</td><td>${o?esc(o.emoji+' '+o.name):'?'}</td><td>🕵️ ${(v.agenten||[]).map(a=>esc(nameF(a))).join(', ')}</td><td>${v.sieger==='dorf'?'🏘️ Dorf':v.sieger==='agent'?'🕵️ Agent':'–'}</td></tr>`}).join('')}</table>`;
+}
+
+/* ---------- 10. Aktionen ---------- */
+function wahlOverlay(html){const R=S.R;S.wahl={fuer:R?R.runde+R.phase:'tisch'};openOverlay(html)}
+/* Ein-Handy: Anklage-/Ort-Fenster halten die Uhr an; Abbrechen lässt sie weiterlaufen. */
+function tischOvlZu(weiter){closeOverlay();S.wahl=null;if(S.tOvlPause){S.tOvlPause=false;if(weiter)tischPause(false)}}
+const A={
+ neuerRaum(){raumAnlegen([])},
+ beitreten(ds){beitreten(ds.v)},
+ oeffne(ds){oeffneRaum(ds.v)},
+ zumMenu(){closeOverlay();verlasseRaum()},
+ einladen(ds){if(!S.ref)return;S.ref.update({invited:FV().arrayUnion(ds.v),updatedAt:Date.now()}).then(()=>{toast('Eingeladen!');if(DEMO){const b=BOTS.find(x=>x.id===ds.v);if(b){const id=S.ref.id;setTimeout(()=>beitreten(id,b.id,{name:b.name,avatar:b.avatar}),900)}}}).catch(()=>toast('Einladen hat nicht geklappt.'))},
+ botsHolen(){botsHolen(5)},
+ async teilen(){const R=S.R;if(!R)return;const url=$('#invUrl').value;const text=`Agentenclash – Code ${R.code}`;
+  try{if(navigator.share){await navigator.share({title:'Agentenclash',text,url});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(url);toast('Link kopiert')}catch(e){const i=$('#invUrl');if(i&&i.select)i.select();toast('Link markiert – jetzt kopieren')}},
+ einst(ds){const R=S.R;if(!R||R.host!==S.uid)return;S.ref.update({[`einst.${ds.k}`]:+ds.v,updatedAt:Date.now()})},
+ paket(ds){const R=S.R;if(!R||R.host!==S.uid)return;const p=R.einst.pakete||[];const neu=p.includes(ds.v)?p.filter(x=>x!==ds.v):[...p,ds.v];if(!neu.length){toast('Mindestens ein Paket.');return}S.ref.update({'einst.pakete':neu,updatedAt:Date.now()})},
+ starten(){starten()},
+ bereit(){bereit()},
+ frage(){const f=pick(INHALTE.FRAGEN);openOverlay(`<h3>🎲 Beispielfrage</h3><div class="frage">${esc(f)}</div><div class="acts"><button class="btn block" data-a="frage">Andere Frage</button><button class="btn ghost block" data-a="closeOvl">Schließen</button></div>`)},
+ anklageWahl(){const R=S.R;if(!R)return;const andere=aktive(R).filter(p=>p!==S.uid);
+  wahlOverlay(`<h3>⚖️ Wen klagst du an?</h3><p>Nur <b>eine</b> Anklage pro Runde. Alle anderen stimmen ab – nur einstimmig wird aufgedeckt.</p><div class="waehle">${andere.map(p=>`<button class="wahlk" data-a="anklageFrage" data-v="${esc(p)}">${avHTML(infoVon(R,p))}<span>${esc(nameVon(R,p))}</span></button>`).join('')}</div><div class="acts"><button class="btn ghost block" data-a="closeOvl">Abbrechen</button></div>`)},
+ anklageFrage(ds){const R=S.R;wahlOverlay(`<h3>${esc(nameVon(R,ds.v))} anklagen?</h3><p>Die Uhr hält an, alle stimmen ab.</p><div class="acts"><button class="btn rot block" data-a="anklagen" data-v="${esc(ds.v)}">⚖️ Ja, anklagen!</button><button class="btn ghost block" data-a="anklageWahl">Zurück</button></div>`)},
+ anklagen(ds){anklagen(ds.v)},
+ stimme(ds){stimmen(ds.v==='ja')},
+ ortWahl(){const R=S.R;if(!R||!S.geheim||!S.geheim.agent)return;
+  wahlOverlay(`<h3>🎯 Wo seid ihr?</h3><p>Richtig = du gewinnst die Runde. Falsch = du verlierst. Durchgestrichenes aus deinem Spickzettel ist blass.</p>${ortWahlHTML(R.einst.pakete||[],R.id+'_'+R.runde,'ortFrage')}<div class="acts"><button class="btn ghost block" data-a="closeOvl">Abbrechen</button></div>`)},
+ ortFrage(ds){const o=INHALTE.ort(ds.v);wahlOverlay(`<h3>${esc(o.emoji)} ${esc(o.name)}?</h3><p>Ganz sicher? Danach ist die Runde vorbei.</p><div class="acts"><button class="btn rot block" data-a="ortRaten" data-v="${o.id}">🎯 Ja, das ist es!</button><button class="btn ghost block" data-a="ortWahl">Zurück</button></div>`)},
+ ortRaten(ds){ortRaten(ds.v)},
+ waehle(ds){const R=S.R;S.wahl={fuer:R.runde+R.phase,ziel:ds.v};ton('klick');render()},
+ schlussStimme(){if(S.wahl&&S.wahl.ziel)schlussStimme(S.wahl.ziel)},
+ weiter(){weiterNachAufloesung()},
+ spick(ds){const k=spickKey(ds.k);const l=LS.get(k,[]);LS.set(k,l.includes(ds.v)?l.filter(x=>x!==ds.v):[...l,ds.v]);ton('klick');render()},
+
+
+ spielMenu(){openOverlay(`<h3>Pause-Menü</h3><p>Wenn du gehst, spielen die anderen ohne dich weiter. Für diese Partie bekommst du dann nichts.</p><div class="acts"><button class="btn block" data-a="closeOvl">Weiterspielen</button><button class="btn ghost block" data-a="togTon">🔊 Ton ${LS.get(KEY('ton'),true)?'aus':'an'}</button><button class="btn coral block" data-a="verlassen">Partie verlassen</button></div>`)},
+ togTon(){LS.set(KEY('ton'),!LS.get(KEY('ton'),true));closeOverlay();if(S.view.name==='menu')render();else toast(LS.get(KEY('ton'),true)?'Ton an 🔊':'Ton aus 🔇')},
+ verlassenFrage(){openOverlay(`<h3>Raum verlassen?</h3><p>Du kannst über den Code zurück, solange der Raum offen ist.</p><div class="acts"><button class="btn coral block" data-a="verlassen">Verlassen</button><button class="btn ghost block" data-a="closeOvl">Bleiben</button></div>`)},
+ verlassen(){raumVerlassen()},
+ revanche(){const R=S.R;const andere=R?R.players.filter(p=>p!==S.uid&&!(R.weg||[]).includes(p)):[];verlasseRaum(true);raumAnlegen(andere).then(()=>{if(DEMO&&S.ref){const id=S.ref.id;andere.forEach((b,i)=>{const x=BOTS.find(y=>y.id===b);if(x)setTimeout(()=>beitreten(id,x.id,{name:x.name,avatar:x.avatar}),600+i*300)})}})},
+ /* --- Ein-Handy --- */
+ tisch(){closeOverlay();verlasseRaum(true);const alt=LS.get(KEY('tisch'),null);if(alt&&alt.phase==='setup')S.T=alt;else tischNeu();tischSpeichern();go({name:'tisch'})},
+ tischWeiter(){S.T=LS.get(KEY('tisch'),null);if(!S.T){tischNeu()}if(S.T.phase==='aufloesung')S.enthuellung={runde:S.T.runde,ab:0,gezeigt:true};go({name:'tisch'})},
+ tischWeg(ds){S.T.namen.splice(+ds.v,1);tischSpeichern();render()},
+ tischPaket(ds){const p=S.T.einst.pakete;const neu=p.includes(ds.v)?p.filter(x=>x!==ds.v):[...p,ds.v];if(!neu.length){toast('Mindestens ein Paket.');return}S.T.einst.pakete=neu;tischSpeichern();render()},
+ tischEinst(ds){S.T.einst[ds.k]=+ds.v;tischSpeichern();render()},
+ tischStart(){tischStart()},
+ tischIchBins(){S.T.phase='karte';S.T.gesehen=false;S.halten=false;tischSpeichern();render()},
+ tischGesehen(){if(S.T.gesehen)tischKarteWeiter()},
+ tischPauseKnopf(){tischPause(!S.T.pause);render()},
+ tischAnklage(){const T=S.T;if(!T.pause){tischPause(true);S.tOvlPause=true}render();const frei=tIds(T).filter(p=>!T.angeklagt.includes(p));
+  if(!frei.length){toast('Alle haben schon angeklagt.');tischOvlZu(true);render();return}
+  wahlOverlay(`<h3>⚖️ Wer klagt an?</h3><p>Jeder einmal pro Runde. Die Uhr ist angehalten.</p><div class="waehle">${frei.map(p=>`<button class="wahlk" data-a="tischAnklaeger" data-v="${p}"><span style="font-size:28px">🙋</span><span>${esc(tName(T,p))}</span></button>`).join('')}</div><div class="acts"><button class="btn ghost block" data-a="tischAbbruch">Abbrechen</button></div>`)},
+ tischAnklaeger(ds){const T=S.T;const von=ds.v;wahlOverlay(`<h3>Wen klagt ${esc(tName(T,von))} an?</h3><div class="waehle">${tIds(T).filter(p=>p!==von).map(p=>`<button class="wahlk" data-a="tischAngeklagt" data-v="${von}:${p}"><span style="font-size:28px">🫵</span><span>${esc(tName(T,p))}</span></button>`).join('')}</div><div class="acts"><button class="btn ghost block" data-a="tischAbbruch">Abbrechen</button></div>`)},
+ tischAngeklagt(ds){const T=S.T;const [von,gegen]=ds.v.split(':');ton('alarm');vib([120,60,120]);
+  wahlOverlay(`<h3>⚖️ ${esc(tName(T,gegen))} ist angeklagt!</h3><p>Alle außer ${esc(tName(T,gegen))} stimmen per Handzeichen ab. Nur wenn <b>alle</b> Ja sagen, wird aufgedeckt.</p><div class="acts"><button class="btn mint block" data-a="tischUrteil" data-v="${von}:${gegen}:ja">👍 Alle waren dafür</button><button class="btn rot block" data-a="tischUrteil" data-v="${von}:${gegen}:nein">👎 Nicht einstimmig</button></div>`)},
+ tischUrteil(ds){const T=S.T;const [von,gegen,ja]=ds.v.split(':');T.angeklagt.push(von);
+  if(ja==='ja'){T.pause=false;tischErgebnis({grund:'anklage',anklaeger:von,angeklagter:gegen});return}
+  tischOvlZu(true);tischSpeichern();toast('Anklage abgelehnt – weiter geht’s.');ton('fail');render()},
+ tischAbbruch(){tischOvlZu(true);render()},
+ tischOrt(){const T=S.T;if(!T.pause){tischPause(true);S.tOvlPause=true}render();
+  wahlOverlay(`<h3>🎯 Wer ist der Agent?</h3><p>Der Agent gibt sich zu erkennen und tippt den Ort.</p><div class="waehle">${tIds(T).map(p=>`<button class="wahlk" data-a="tischOrtWer" data-v="${p}"><span style="font-size:28px">🕵️</span><span>${esc(tName(T,p))}</span></button>`).join('')}</div><div class="acts"><button class="btn ghost block" data-a="tischAbbruch">Abbrechen</button></div>`)},
+ tischOrtWer(ds){const T=S.T;if(!T.wissen.agenten.includes(ds.v)){tischOvlZu(true);toast(`${tName(T,ds.v)} ist gar kein Agent! 😄 Weiter geht’s.`);render();return}
+  wahlOverlay(`<h3>🎯 Wo seid ihr, ${esc(tName(T,ds.v))}?</h3><p>Richtig = du gewinnst. Falsch = du verlierst.</p>${ortWahlHTML(T.einst.pakete,'tisch_'+T.runde,'tischOrtTipp').replace(/data-v="([^"]+)"/g,`data-v="${ds.v}:$1"`)}<div class="acts"><button class="btn ghost block" data-a="tischAbbruch">Abbrechen</button></div>`)},
+ tischOrtTipp(ds){const [von,ort]=ds.v.split(':');S.T.pause=false;tischErgebnis({grund:'ort',tippOrt:ort,tippVon:von})},
+ tischSchluss(){const T=S.T;T.phase='schluss';tischSpeichern();ton('gong');render()},
+ tischMehrheit(ds){const T=S.T;const v=ds.v;const st={};if(v)tIds(T).forEach(p=>{if(p!==v)st[p]=v});tischErgebnis({grund:'schluss',stimmen:st})},
+ tischNaechste(){tischNaechste()},
+ tischNochmal(){const T=S.T;const namen=T.namen.slice();const einst={...T.einst};tischNeu();S.T.namen=namen;S.T.einst=einst;tischStart()},
+ tischEnde(){S.T=null;LS.set(KEY('tisch'),null);go({name:'menu'})},
+ tischMenu(){const T=S.T;openOverlay(`<h3>Ein-Handy-Partie</h3><p>${T&&T.phase!=='setup'?'Die Partie bleibt gespeichert – du kannst sie im Menü fortsetzen.':'Namen und Einstellungen bleiben gespeichert.'}</p><div class="acts"><button class="btn block" data-a="closeOvl">Weiter</button><button class="btn ghost block" data-a="togTon">🔊 Ton ${LS.get(KEY('ton'),true)?'aus':'an'}</button><button class="btn ghost block" data-a="tischZumMenu">Zum Menü</button>${T&&T.phase!=='setup'?'<button class="btn coral block" data-a="tischAbbrechen">Partie beenden</button>':''}</div>`)},
+ tischZumMenu(){closeOverlay();tischPause(true);S.view={name:'menu'};go({name:'menu'})},
+ tischAbbrechen(){closeOverlay();const namen=S.T.namen;tischNeu();S.T.namen=namen;tischSpeichern();LS.set(KEY('tisch'),null);go({name:'menu'})},
+ closeOvl(){if(S.tOvlPause){tischOvlZu(true);render();return}closeOverlay()},
+ ovlBg(ds,el,e){if(e.target===el)A.closeOvl()}
+};
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(!el||el.disabled)return;const f=A[el.dataset.a];if(f)f(el.dataset,el,e)});
+document.addEventListener('submit',e=>{const id=e.target.id;
+
+ if(id==='codeForm'){e.preventDefault();codeBeitreten($('#codeIn').value);return}
+ if(id==='tischForm'){e.preventDefault();const i=$('#tName');const n=String(i.value||'').trim().slice(0,16);if(!n)return;const T=S.T;
+  if(T.namen.length>=MAX_SPIELER){toast(`Höchstens ${MAX_SPIELER} Spieler.`);return}
+  if(T.namen.some(x=>x.toLowerCase()===n.toLowerCase())){toast('Den Namen gibt es schon.');return}
+  T.namen.push(n);i.value='';tischSpeichern();render();const j=$('#tName');j&&j.focus()}});
+/* Geheimakte: gedrückt halten = offen, loslassen = zu. Auch per Tastatur (Leertaste/Enter halten). */
+function akteAuf(an){if(S.halten===an)return;S.halten=an;const a=document.querySelector('.akte[data-halten]');if(a)a.classList.toggle('offen',an);
+ if(an){vib(15);if(S.view.name==='tisch'&&S.T&&S.T.phase==='karte'&&!S.T.gesehen){S.T.gesehen=true;tischSpeichern();setTimeout(()=>{if(!S.halten)render()},50)}}
+ else if(S.view.name==='tisch'&&S.T&&S.T.phase==='karte')render()}
+document.addEventListener('pointerdown',e=>{if(e.target.closest&&e.target.closest('[data-halten]')){e.preventDefault();akteAuf(true)}});
+['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,()=>{if(S.halten)akteAuf(false)}));
+document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('[data-halten]'))e.preventDefault()});
+document.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&e.target.closest&&e.target.closest('[data-halten]')){e.preventDefault();akteAuf(true)}});
+document.addEventListener('keyup',e=>{if((e.key===' '||e.key==='Enter')&&S.halten)akteAuf(false)});
+addEventListener('blur',()=>{if(S.halten)akteAuf(false)});
+
+/* ---------- 11. Start ---------- */
+async function boot(){
+ const c=LS.get(PROFILE_KEY,null);S.me=c&&c.name?c:null;render();
+ if(DEMO){S.online=true;S.fs=DemoDB.neu();S.uid='demo-ich';if(!S.me)S.me={name:'Du',avatar:randomAvatar()};
+  setInterval(()=>botTakt().catch(e=>console.warn('Bots',e)),1100)}
+ else{const fb=await HubFirebase.start();
+  if(fb){S.online=true;S.fs=fb.fs;S.uid=fb.uid;
+   try{const s=await S.fs.doc('profiles/'+S.uid).get();if(s.exists&&s.data().name)S.me={...(S.me||{}),...s.data()}}catch(e){}
+   S.fs.collection('profiles').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());S.profiles=m;if(S.view.name==='menu'||S.view.name==='raum')render()},()=>{});
+   S.pres=HubFirebase.presence(S.fs,S.uid,ids=>{S.onlineIds=ids;if(S.view.name==='menu'||S.view.name==='raum')render();else renderTop()});presSteuern();
+  }}
+ await ladeStand();
+ clearInterval(S.uhr);S.uhr=setInterval(uhr,UHR_MS);
+ if(S.online){
+  S.fs.collection(PFAD).where('players','array-contains',S.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});S.myGames=m;if(S.view.name==='menu')render()},()=>{});
+  S.fs.collection(PFAD).where('invited','array-contains',S.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});
+   for(const r of Object.values(m))if(!S.invites[r.id]&&r.status==='lobby'&&!r.players.includes(S.uid)&&Date.now()-(r.createdAt||0)<3600e3){const h=infoVon(r,r.host);toast(`${h.name} lädt dich zu Agentenclash ein!`,{av:h.avatar,ms:7000})}
+   S.invites=m;if(S.view.name==='menu')render()},()=>{});
+ }
+ const h=(location.hash||'').replace(/^#/,'');
+ if(h.startsWith('tisch-')&&S.online&&!DEMO){try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  const id=h.slice(6);if(/^[a-z0-9]{6,40}$/i.test(id)){const s=await S.fs.doc(`${PFAD}/${id}`).get().catch(()=>null);
+   if(s&&s.exists&&s.data().players.includes(S.uid)){oeffneRaum(id);return}go({name:'menu'});beitreten(id);return}}
+ go({name:'menu'});
+}
+boot();
+</script>
+</body>
+</html>
