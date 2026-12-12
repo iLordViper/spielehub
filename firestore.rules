@@ -83,8 +83,8 @@ service cloud.firestore {
                         && request.auth.uid in request.resource.data.players)
                     || (resource.data.status == 'lobby' && resource.data.players.size() < 8
                         && request.auth.uid in request.resource.data.players)
-                    // Partyspiele (seit 1.4.0): Warteraum bis 16 Leute.
-                    || (spiel in ['agentenclash', 'nachtclash', 'schaetzclash']
+                    // Partyspiele (seit 1.4.0): Warteraum bis 16 Leute (Partyclash selbst lässt nur 10 zu).
+                    || (spiel in ['agentenclash', 'nachtclash', 'schaetzclash', 'partyclash']
                         && resource.data.status == 'lobby' && resource.data.players.size() < 16
                         && request.auth.uid in request.resource.data.players));
       allow delete: if signedIn() && request.auth.uid in resource.data.players;

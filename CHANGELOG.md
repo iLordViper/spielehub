@@ -1,5 +1,31 @@
 # Änderungen
 
+## 1.5.0 – 11.12.2026 – Partyclash, das Party-Brettspiel
+
+**Neues Spiel: Partyclash** (`partyclash/`, Doku: `docs/partyclash.md`, Plan: `docs/partyclash-plan.md`) – Trinkspiel ab 18, 2–10 Leute, jeder am eigenen Handy, **kein Chat**.
+- Reihum würfeln (1–10), an Kreuzungen den Weg wählen, Taler sammeln, **Pokale** für 20 Taler kaufen (der Pokal wandert danach weiter). Nach jeder Runde ein **Minispiel**, Gewinner **verteilen Schlucke**.
+- **2 Bretter:** 🏝️ Partyinsel (Strandbar, Vulkan, Piratenbucht, Hängebrücke, Club am Leuchtturm) und 🌃 Neon-Stadt (Kneipenviertel bei Nacht: Kiosk, Späti, Taxi-Abkürzung gegen Taler, Club mit Türsteher, U-Bahn, Spielhalle am Fluss) – je über 110 Felder, eigene Ereignisse, eigene Grafik.
+- **27 Minispiele** am Handy (alle gegen alle, Team gegen Team, 1 gegen alle, Duelle): Zapfmeister, Ampelstart, Bierdeckelturm, Hütchenspiel, Farbchaos, Mutprobe, Kronkorken-Schnippen, Kopfrechnen, Memoryblitz, Perfekter Kreis, Dartpfeil, Revolverduell, Tauziehen, Stoppuhr, Zahlensuche, Becherwurf, Fliegenklatsche, Fingerlabyrinth, Schnellquiz (155 Fragen), Paare finden, Gläser zählen, Takt halten, Nüchtern-Test, Tresorknacken, Schattenrätsel, Buchstabensalat, Tablett balancieren.
+- **Kein Warten aufs Verteilen:** verdiente Schlucke landen als 🎁 Guthaben und werden nebenbei verteilt (auch in Teilen), der Rest am Rundenende.
+- **Lebendiges Brett:** plastische Felder, Spielsteine mit Sockel und Hüpfer, Würfelwurf, Funken, Münzen, Konfetti, Weg-Vorschau und große Kreuzungspfeile.
+- Laden mit 9 Gegenständen (Doppel-/Dreifach-/Goldwürfel, Schild, Spiegel, Falle, Magnet, Pokalschlüssel, Lokalrunde), Glücks-/Pech-/Shotrad, Bank, Teleporter, Duellfelder, Rundenereignisse, Endspurt, Bonuspokale, Ehrungen, Trink-Konto.
+- **Härte** Locker/Normal/Eskalation, Modus **Ohne Alkohol** (Strafpunkte und Aufgaben-Karten), Knopf **„💧 Ich setze aus“**, Wasserpause-Hinweis.
+- **📺 TV-Ansicht:** `…/partyclash/?tv=CODE` am Fernseher – großes Brett, Zugfolge, Rangliste, „Zuletzt getrunken“, Minispiel-Titelkarten; geht bei „Nochmal“ automatisch mit.
+- Zeitlimits für alle Entscheidungen, Leiterwechsel wenn ein Handy hängt, Wiedereinstieg nach Neuladen, verpasste Siegerehrung wird beim nächsten Öffnen nachgetragen.
+
+**Hub**
+- Kachel „Partyclash“ (Punkte, Siege, Partien, Pokale, Minispiel-Siege, Verteilt), Münzen wie immer (Sieg 5, sonst 1).
+- 3 neue Erfolge: 🏆 Pokaljäger (25 Pokale), 🍻 Wirt des Abends (100 Schlucke verteilt), 🎮 Minispielkönig (25 Minispiele gewonnen). „Allrounder“ verlangt jetzt alle 8 Spiele.
+
+**Datenbank** (Regeln vorher gesichert)
+- `partyclash` in der Liste der großen Warteräume (Partyclash selbst lässt 10 zu). Am 11.12.2026 veröffentlicht.
+
+**Live-Test 11.12.2026** (echte Datenbank, 10 Testspieler + Fernseher, danach alles gelöscht)
+- 10 Leute im Warteraum, ganze Partie mit 3 Spielern über 10 Runden, Leiterwechsel, TV mit Neuladen mitten im Spiel und „Nochmal“, Hub-Gutschrift. Dabei gefunden und behoben: Brett spielte nach längerem Wegschauen alle verpassten Züge nach; TV-Rangliste schob die Seitenleiste breiter.
+
+**Werkzeuge**
+- `tools/datensicherung.mjs` sichert Partyclash mit.
+
 ## 1.4.0 – 10.12.2026 – Drei Partyspiele für den Tisch
 
 Gemeinsamer Bauplan: `docs/partyspiele-bauplan.md`. Alle drei werden am Tisch gespielt, jeder am eigenen Handy (Raum-Code zum Beitreten, Link teilen) oder mit **einem Handy für alle** ohne Internet. **Kein Chat** – man sitzt ja zusammen. Bis 16 Leute pro Raum.
