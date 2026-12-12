@@ -67,6 +67,7 @@ body{background:radial-gradient(120% 55% at 50% -10%,#4a1a6a 0%,rgba(74,26,106,0
  <button data-a="pleite">💥 Pleite</button>
  <button data-a="trink">🍺 Trink</button>
  <button data-a="blase">💬 Blase</button>
+ <button data-a="frei">🎰 Freispiel</button>
  <button data-a="schluss">⏱ Schluss</button>
  <button data-a="pause">⏸ Pause</button>
  <button data-a="ueber">🗺 Übersicht</button>
@@ -123,7 +124,7 @@ function proFrame(dt,jetzt){
 btn.addEventListener('click',()=>{if(!nah)return;spielt=nah;pos={x:nah.platz.x,y:nah.platz.y};J.aktiv(false);btn.classList.remove('an');G.markiere(null);
  document.getElementById('plTitel').textContent=(CCGrafik.SPIEL_EMOJI[spielt.spiel]||'')+' '+spielt.name;document.getElementById('plText').textContent='spielt …';platte.classList.add('an');
  const s=spielt;setTimeout(()=>{if(spielt!==s)return;const z=Math.random();const art=z<.15?'jackpot':z<.4?'grossgewinn':z<.8?'gewinn':'pleite';
-  G.effekt(art,s.id);G.blase('ich',art==='pleite'?'💥 Pleite':'💰 +'+(art==='jackpot'?5000:art==='grossgewinn'?1200:150),2000);document.getElementById('plText').textContent=art;log('ich: '+art+' an '+s.id)},1400)});
+  G.effekt(art,s.id);if(art!=='pleite'&&s.spiel==='automat')G.stationsLicht(s.id,art==='jackpot'?'jackpot':'gewinn',3000);G.blase('ich',art==='pleite'?'💥 Pleite':'💰 +'+(art==='jackpot'?5000:art==='grossgewinn'?1200:150),2000);document.getElementById('plText').textContent=art;log('ich: '+art+' an '+s.id)},1400)});
 document.getElementById('aufstehen').addEventListener('click',()=>{spielt=null;platte.classList.remove('an');J.aktiv(true)});
 document.getElementById('mini').addEventListener('click',()=>{G.uebersicht();document.querySelector('[data-a=ueber]').classList.toggle('an')});
 
@@ -143,7 +144,7 @@ function tickBots(dt,jetzt){
    else{const f=Math.min(b.tempo,L/(KA.TEMPO*dt));const alt=b.p;b.p=KA.bewegen(b.p,{x:dx/L*f,y:dy/L*f},dt);const nv={x:(b.p.x-alt.x)/dt,y:(b.p.y-alt.y)/dt};
     if(Math.hypot(nv.x-b.v.x,nv.y-b.v.y)>1.5)wechsel=true;b.v=nv}}
   else if(b.tun&&t>b.bis){const z=Math.random();
-   if(z<.35){G.effekt('gewinn',b.tun);G.blase(b.uid,'💰 +'+(50+Math.floor(Math.random()*20)*50),2000)}
+   if(z<.35){G.effekt('gewinn',b.tun);if(/^automat/.test(b.tun))G.stationsLicht(b.tun,'gewinn',2500);G.blase(b.uid,'💰 +'+(50+Math.floor(Math.random()*20)*50),2000)}
    else if(z<.42){G.effekt('grossgewinn',b.tun);G.blase(b.uid,'🤑 +1.500',2200)}
    else if(z<.5){G.effekt('pleite',b.tun);G.blase(b.uid,'💥 Pleite',1800)}
    else if(z<.56){G.effekt('trink',{x:b.p.x,y:b.p.y});G.blase(b.uid,'🍺 Trink 2!',1800)}
@@ -163,6 +164,8 @@ document.querySelector('.tk').addEventListener('click',e=>{const a=e.target.clos
  if(a==='pleite')G.effekt('pleite',ort);
  if(a==='trink')G.effekt('trink',{x:pos.x,y:pos.y});
  if(a==='blase')G.blase('ich','💰 +800',2200);
+ /* Freispiel-Leuchten: wirkt am Automaten, an dem man gerade spielt (oder steht) */
+ if(a==='frei'){const id=(spielt||nah||{}).id;if(id)G.stationsLicht(id,'freispiel',4000);else log('erst an einen Automaten stellen')}
  if(a==='schluss'){schluss=!schluss;pause=false;G.rundenLicht(schluss?'schluss':'normal');e.target.classList.toggle('an',schluss);document.querySelector('[data-a=pause]').classList.remove('an')}
  if(a==='pause'){pause=!pause;schluss=false;G.rundenLicht(pause?'pause':'normal');e.target.classList.toggle('an',pause);document.querySelector('[data-a=schluss]').classList.remove('an')}
  if(a==='ueber'){G.uebersicht();e.target.classList.toggle('an')}

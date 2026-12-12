@@ -34,13 +34,19 @@
      ende        Gesamtsieger nach Vermögen (chips − kredit)
 
    SCHLUCK-REGELN (Plan Abschnitt 3, Entscheidung 12.12.2026 „beides“)
-     - Rundenwertung nach Netto-Gewinn der Runde: Platz 1/2/3 → 4/2/1 zum Verteilen
+     - Rundenwertung nach Netto-Gewinn der Runde: Platz 1/2/3 → 3/2/1 zum Verteilen
        (gleicher Gewinn = gleicher Platz; der Letzte bekommt nichts, wenn nicht alle gleich).
-     - Gewinn-Bonus: je volle 500 Chips Rundengewinn +1 zum Verteilen, höchstens +4.
+     - SHOP-PHASE (Phase 'abrechnung', 60 s nach jeder Runde, Entscheidung 12.12.2026):
+       🛒 Schlucke kaufen und sofort verteilen  {art:'kaufen', an:{uid:n}}
+       🛡️ Schilde kaufen (1 Schild = 1 abgewehrter Schluck, stapelbar)  {art:'schild', anzahl:k}
+       Preis je Runde steigend: das 1. Stück 100, das 2. 200, das 3. 300 … (Schlucke und Schilde
+       getrennt gezählt, KONST.SHOP). Gekaufte Chips fehlen am Ende in der Wertung.
+     - Den automatischen Gewinn-Bonus (Staffel) gibt es nicht mehr (BONUS_MAX 0) – der Laden ersetzt ihn.
      - Größter Verlierer (kleinster Gewinn, nur wenn < 0 und nicht alle gleich) trinkt 2.
      - Letzte Runde = „Highroller-Runde“: Platz-Schlucke doppelt.
-     - Sofort beim Zug: Jackpot 5, Blackjack 1, Roulette-Volltreffer 3, Kugelfall ≥ 10× 2
-       zum Verteilen; Roulette-0 trinkt 1; Pleite (unter 10 Chips) trinkt 2 + Notkredit 300.
+     - KEINE Sofort-Schlucke (Entscheidung 12.12.2026: „Schlucke nur am Ende jeder Runde durch
+       Münzen und Platzierung“). Jackpot, Freispiele usw. bringen nur Chips. Pleite (unter 10 Chips)
+       = Notkredit 300, ohne Trinken. Wer Sofort-Schlucke zurück will: EXTRA_SCHLUCKE / PLEITE_TRINKT.
      - Verdiente Schlucke landen im SCHLUCK-GUTHABEN (p.zuVerteilen) und werden verteilt,
        wann man will (Eingabe 'verteilen', auch in Teilen) – niemand wartet.
      - Härte: locker = halbe Schlucke (aufgerundet), höchstens 2 je Befehl und je Person
@@ -62,19 +68,18 @@
 const KONST={
  MIN_SPIELER:2,MAX_SPIELER:10,
  RUNDEN:[3,5,8],RUNDEN_STANDARD:5,
- START_CHIPS:1000,MIN_CHIPS:10,NOTKREDIT:300,PLEITE_TRINKT:2,
+ START_CHIPS:1000,MIN_CHIPS:10,NOTKREDIT:300,PLEITE_TRINKT:0,   // 0 = Pleite ohne Trinken
  /* Zeiten je Phase (ms). Für Tests/Demo über opt.zeiten überschreibbar. */
- ZEIT:{einlass:6000,runde:180000,kasse:3000,abrechnung:18000},
+ ZEIT:{einlass:6000,runde:180000,kasse:3000,abrechnung:60000},   // abrechnung = 1 Minute Shop-Phase
  SCHLUSS_MS:30000,                       // letzte 30 s: Lichter blinken, Musik schneller
- PLATZ_SCHLUCKE:[4,2,1],BONUS_JE:500,BONUS_MAX:4,VERLIERER_TRINKT:2,HIGHROLLER_FAKTOR:2,
+ PLATZ_SCHLUCKE:[3,2,1],VERLIERER_TRINKT:2,HIGHROLLER_FAKTOR:2,
+ /* Gewinn-Bonus als Staffel: bis 300 Chips je 100 einer, darüber je 700 einer; Deckel BONUS_MAX. */
+ BONUS_STUFEN:[{bis:300,je:100},{bis:1e12,je:700}],BONUS_MAX:0,   // 0 = aus (seit Shop-Phase)
+ /* Shop-Phase: Stückpreis = preisJe × (wievieltes Stück in dieser Runde). */
+ SHOP:{preisJe:100,maxSchlucke:20,maxSchilde:20},
  /* Extras aus den Spielen → Schlucke. verteilen = ins Guthaben, trinken = selbst trinken. */
- EXTRA_SCHLUCKE:{
-  jackpot:{verteilen:5,text:'Jackpot'},
-  blackjack:{verteilen:1,text:'Blackjack'},
-  volltreffer:{verteilen:3,text:'Volltreffer'},
-  gross:{verteilen:2,text:'Kugelfall-Volltreffer'},
-  null:{trinken:1,text:'Kugel auf Null'}
- },
+ /* Seit 12.12.2026 leer: Schlucke nur am Rundenende. Beispiel zum Zurückholen: jackpot:{verteilen:5,text:'Jackpot'} */
+ EXTRA_SCHLUCKE:{},
  MAX_QUOTE_STD:1000,                     // wenn ein Spiel keine maxQuote meldet
  HAERTE:{
   locker:{name:'Locker',faktor:0.5,max:2},
@@ -84,7 +89,7 @@ const KONST={
  WASSERPAUSE:20,BEFEHLE_MAX:30,LOG_MAX:40
 };
 /* Gründe (befehl.grund / guthaben.grund) – Anzeige-Texte stehen in index.html. */
-const GRUENDE=['platz','bonus','verlierer','jackpot','blackjack','volltreffer','gross','null','pleite','verteilt'];
+const GRUENDE=['platz','bonus','verlierer','jackpot','blackjack','volltreffer','gross','freispiele','null','pleite','verteilt','gekauft'];
 
 /* ---------- Helfer ---------- */
 const kopie=o=>JSON.parse(JSON.stringify(o));
@@ -106,12 +111,24 @@ function zeiten(S){return Object.assign({},KONST.ZEIT,S.zeiten||{})}
 
 /* ---------- Schlucke ---------- */
 /* Trinkbefehl: von = uid (Mitspieler) oder null (Casino). anzahl ist schon nach Härte gerechnet. */
+/* Gewinn-Bonus aus dem Rundengewinn g (Staffel KONST.BONUS_STUFEN, gedeckelt). */
+function bonusSchlucke(g){
+ let rest=Math.max(0,Math.floor(g)),n=0,unten=0;
+ for(const st of KONST.BONUS_STUFEN){const breite=Math.min(rest,st.bis-unten);if(breite<=0)break;n+=Math.floor(breite/st.je);rest-=breite;unten=st.bis}
+ return Math.min(KONST.BONUS_MAX,n);
+}
+/* Shop: Preis für k weitere Stück, wenn schon schonGekauft in dieser Runde gekauft wurden. */
+function shopPreis(schonGekauft,k){let p=0;for(let i=1;i<=k;i++)p+=(schonGekauft+i)*KONST.SHOP.preisJe;return p}
 function trinken(S,ev,von,an,anzahl,grund){
  const ziel=S.spieler[an];if(!ziel)return 0;
  if(von===an||!S.spieler[von])von=null;
  anzahl=Math.max(0,Math.round(anzahl));
  const max=haerte(S).max;if(max)anzahl=Math.min(anzahl,max);
  if(!anzahl)return 0;
+ /* 🛡️ Schilde fangen Schlucke ab (1 Schild = 1 Schluck) */
+ if(ziel.schild>0){const ab=Math.min(ziel.schild,anzahl);ziel.schild-=ab;anzahl-=ab;ziel.statistik.abgewehrt=(ziel.statistik.abgewehrt||0)+ab;
+  ev.push({art:'abgewehrt',uid:an,von,anzahl:ab,rest:ziel.schild});log(S,`🛡️ ${name(S,an)} wehrt ${wort(S,ab)} ab!`,'schild');
+  if(!anzahl)return 0}
  S.n=(S.n||0)+1;
  const b={n:S.n,von,an,anzahl,grund};if(S.ohneAlkohol)b.strafe=true;
  S.befehle.push(b);if(S.befehle.length>KONST.BEFEHLE_MAX)S.befehle=S.befehle.slice(-KONST.BEFEHLE_MAX);
@@ -178,8 +195,9 @@ function neuesSpiel(o){
  for(const p of liste)S.spieler[p.uid]={
   name:String(p.name||p.uid),avatar:p.avatar===undefined?null:p.avatar,
   chips:KONST.START_CHIPS,kredit:0,rundeStart:KONST.START_CHIPS,gewinn:0,
-  zuVerteilen:0,getrunken:0,verteilt:0,pleiten:0,
-  statistik:{zuege:0,einsatz:0,auszahlung:0,jackpots:0,blackjacks:0,volltreffer:0,besterZug:0,rundenSiege:0,selbst:0,an:{}}
+  zuVerteilen:0,getrunken:0,verteilt:0,pleiten:0,schild:0,gekauft:0,schildGekauft:0,
+  statistik:{zuege:0,einsatz:0,auszahlung:0,jackpots:0,blackjacks:0,volltreffer:0,besterZug:0,rundenSiege:0,selbst:0,an:{},
+   gekauft:0,schilde:0,abgewehrt:0,shopChips:0}
  };
  log(S,'Casinoclash öffnet die Türen! Jeder hat 1.000 Chips.','start');
  return S;
@@ -190,7 +208,9 @@ function rundeStarten(S,ev,jetzt){
  S.runde++;const z=zeiten(S);
  S.rundeInfo={nr:S.runde,seed:Math.floor(zufall(S)*4294967296),start:jetzt,ende:jetzt+z.runde};
  S.phase='runde';S.phaseBis=S.rundeInfo.ende;S.rundenErgebnis=null;
- for(const u of ids(S)){const p=S.spieler[u];p.rundeStart=vermoegen(p);p.gewinn=0}
+ for(const u of ids(S)){const p=S.spieler[u];p.gekauft=0;p.schildGekauft=0;
+  if(p.chips<KONST.MIN_CHIPS)pleiteMachen(S,ev,u);   // im Shop alles ausgegeben → Notkredit
+  p.rundeStart=vermoegen(p);p.gewinn=0}
  const highroller=S.runde===S.runden&&S.runden>1;
  ev.push({art:'rundeStart',nr:S.runde,runden:S.runden,highroller});
  log(S,highroller?`💎 Highroller-Runde ${S.runde}/${S.runden}: Platz-Schlucke doppelt!`:`🎰 Runde ${S.runde}/${S.runden} – 3 Minuten, viel Glück!`,'runde');
@@ -214,7 +234,7 @@ function rundeWerten(S,ev){
    let n=K.PLATZ_SCHLUCKE[x.platz-1];if(highroller)n*=K.HIGHROLLER_FAKTOR;
    verteilen+=guthaben(S,ev,x.uid,n,'platz');
   }
-  if(x.wert>0){const b=Math.min(K.BONUS_MAX,Math.floor(x.wert/K.BONUS_JE));if(b>0)verteilen+=guthaben(S,ev,x.uid,b,'bonus')}
+  if(x.wert>0){const b=bonusSchlucke(x.wert);if(b>0)verteilen+=guthaben(S,ev,x.uid,b,'bonus')}
   if(!alleGleich&&x.wert<0&&x.wert===minWert)trinkt+=trinken(S,ev,null,x.uid,menge(S,K.VERLIERER_TRINKT),'verlierer');
   if(x.platz===1&&!alleGleich)p.statistik.rundenSiege++;
   erg.push({uid:x.uid,gewinn:x.wert,platz:x.platz,verteilen,trinken:trinkt});
@@ -266,7 +286,7 @@ function zugAnwenden(S,ev,uid,e){
  if(zaehlt)p.gewinn+=netto;
  const x=e.extra&&typeof e.extra==='object'?e.extra:{};
  ev.push({art:'zug',uid,spiel:e.spiel,station:typeof e.station==='string'?e.station:null,einsatz:e.einsatz,gewinn,netto,
-  extra:{jackpot:!!x.jackpot,blackjack:!!x.blackjack,volltreffer:!!x.volltreffer,gross:!!x.gross,null:!!x.null,faktor:typeof x.faktor==='number'?x.faktor:null}});
+  extra:{jackpot:!!x.jackpot,blackjack:!!x.blackjack,volltreffer:!!x.volltreffer,gross:!!x.gross,freispiele:!!x.freispiele,null:!!x.null,faktor:typeof x.faktor==='number'?x.faktor:null}});
  if(x.jackpot)st.jackpots++;if(x.blackjack)st.blackjacks++;if(x.volltreffer)st.volltreffer++;
  for(const k of Object.keys(KONST.EXTRA_SCHLUCKE)){
   if(!x[k])continue;const t=KONST.EXTRA_SCHLUCKE[k];
@@ -275,11 +295,51 @@ function zugAnwenden(S,ev,uid,e){
  }
  if(x.jackpot){ev.push({art:'jackpot',uid,gewinn,station:e.station||null});log(S,`💰 JACKPOT für ${name(S,uid)}: ${chipsText(gewinn)} Chips!`,'jackpot')}
  else if(netto>=2000)log(S,`🤑 ${name(S,uid)} gewinnt ${chipsText(netto)} Chips!`,'gewinn');
- if(p.chips<KONST.MIN_CHIPS){
-  p.kredit+=KONST.NOTKREDIT;p.chips+=KONST.NOTKREDIT;p.pleiten++;
-  ev.push({art:'pleite',uid,kredit:p.kredit});
-  trinken(S,ev,null,uid,menge(S,KONST.PLEITE_TRINKT),'pleite');
-  log(S,`💸 ${name(S,uid)} ist pleite – Notkredit über ${KONST.NOTKREDIT} Chips.`,'pleite');
+ if(p.chips<KONST.MIN_CHIPS)pleiteMachen(S,ev,uid);
+}
+
+function pleiteMachen(S,ev,uid){
+ const p=S.spieler[uid];
+ p.kredit+=KONST.NOTKREDIT;p.chips+=KONST.NOTKREDIT;p.pleiten++;
+ ev.push({art:'pleite',uid,kredit:p.kredit});
+ if(KONST.PLEITE_TRINKT>0)trinken(S,ev,null,uid,menge(S,KONST.PLEITE_TRINKT),'pleite');
+ log(S,`💸 ${name(S,uid)} ist pleite – Notkredit über ${KONST.NOTKREDIT} Chips.`,'pleite');
+}
+
+/* ---------- Shop-Phase ---------- */
+function kaufFehler(S,uid,e){
+ const p=S.spieler[uid];
+ if(S.phase!=='abrechnung')return 'Der Laden hat nur nach der Runde offen';
+ if(e.art==='kaufen'){
+  const an=e.an;if(!an||typeof an!=='object'||Array.isArray(an))return 'Verteilung fehlt';
+  const max=haerte(S).max;let k=0;
+  for(const u of Object.keys(an)){const n=an[u];
+   if(!S.spieler[u])return 'Unbekannter Empfänger';if(u===uid)return 'Nicht an dich selbst';
+   if(!Number.isInteger(n)||n<0)return 'Ungültige Anzahl';if(max&&n>max)return `Locker: höchstens ${max} pro Person`;k+=n}
+  if(k<1)return 'Mindestens 1 Schluck';
+  if(p.gekauft+k>KONST.SHOP.maxSchlucke)return `Höchstens ${KONST.SHOP.maxSchlucke} pro Runde`;
+  if(shopPreis(p.gekauft,k)>p.chips)return 'Zu wenig Chips';
+  return null;
+ }
+ const k=e.anzahl;
+ if(!Number.isInteger(k)||k<1)return 'Ungültige Anzahl';
+ if(p.schildGekauft+k>KONST.SHOP.maxSchilde)return `Höchstens ${KONST.SHOP.maxSchilde} Schilde pro Runde`;
+ if(shopPreis(p.schildGekauft,k)>p.chips)return 'Zu wenig Chips';
+ return null;
+}
+function kaufAusfuehren(S,ev,uid,e){
+ const p=S.spieler[uid];
+ if(e.art==='kaufen'){
+  let k=0;for(const u of Object.keys(e.an))k+=e.an[u]||0;
+  const preis=shopPreis(p.gekauft,k);p.chips-=preis;p.gekauft+=k;p.statistik.gekauft+=k;p.statistik.shopChips+=preis;
+  ev.push({art:'gekauft',uid,anzahl:k,preis});
+  for(const u of S.reihenfolge)if(e.an[u]>0)trinken(S,ev,uid,u,e.an[u],'gekauft');
+  log(S,`🛒 ${name(S,uid)} kauft ${wort(S,k)} für ${chipsText(preis)} Chips`,'shop');
+ }else{
+  const k=e.anzahl;const preis=shopPreis(p.schildGekauft,k);
+  p.chips-=preis;p.schildGekauft+=k;p.schild+=k;p.statistik.schilde+=k;p.statistik.shopChips+=preis;
+  ev.push({art:'schild',uid,anzahl:k,preis,schild:p.schild});
+  log(S,`🛡️ ${name(S,uid)} kauft ${k===1?'ein Schild':k+' Schilde'}`,'shop');
  }
 }
 
@@ -290,6 +350,7 @@ function eingabe(S0,uid,e){
  const S=kopie(S0);const ev=[];let f=null;
  if(e.art==='zug'){f=zugFehler(S,uid,e);if(!f)zugAnwenden(S,ev,uid,e)}
  else if(e.art==='verteilen'){f=verteilFehler(S,uid,e.an);if(!f)verteilenAusfuehren(S,ev,uid,e.an)}
+ else if(e.art==='kaufen'||e.art==='schild'){f=kaufFehler(S,uid,e);if(!f)kaufAusfuehren(S,ev,uid,e)}
  else f='Unbekannte Eingabe';
  return f?{fehler:f}:{S,ereignisse:ev};
 }
@@ -308,6 +369,18 @@ function botGuthaben(S,uid){
   }
  }
  return Object.keys(an).length?{art:'verteilen',an}:null;
+}
+
+/* Bot im Laden (nur Phase abrechnung): wer im Plus ist, kauft mal 1–2 Schlucke oder ein Schild.
+   Deterministisch aus dem Stand; gibt eine Eingabe oder null zurück. */
+function botShop(S,uid){
+ if(!S||S.phase!=='abrechnung')return null;const p=S.spieler[uid];if(!p)return null;
+ let h=strHash(uid+'|shop|'+S.runde+'|'+p.gekauft+'|'+p.schildGekauft+'|'+S.n);const w=()=>{h=Math.imul(h^(h>>>15),2246822507)>>>0;return h/4294967296};
+ const ziele=andere(S,uid);if(!ziele.length)return null;
+ if(p.schildGekauft===0&&p.schild<2&&w()<.35&&shopPreis(0,1)<=p.chips*.2)return{art:'schild',anzahl:1};
+ if(p.gewinn>0&&p.gekauft<3){const k=1+Math.floor(w()*2);if(shopPreis(p.gekauft,k)<=Math.min(p.chips*.5,p.gewinn+200)){
+  const u=ziele[Math.floor(w()*ziele.length)];return{art:'kaufen',an:{[u]:k}}}}
+ return null;
 }
 
 /* ---------- Auswertung ---------- */
@@ -333,6 +406,6 @@ function ehrungen(S){
 }
 
 const CCLogik={KONST,GRUENDE,EHRUNGEN,neuesSpiel,eingabe,weiter,vermoegen,verteilBedarf,botGuthaben,
- rangliste,ehrungen,zufall,chipsText};
+ rangliste,ehrungen,zufall,chipsText,bonusSchlucke,shopPreis,botShop};
 if(typeof module!=='undefined'&&module.exports)module.exports=CCLogik;else root.CCLogik=CCLogik;
 })(this);

@@ -39,7 +39,7 @@ function spieleLaden(){
  }catch(e){console.log('Hinweis: Spiele nicht ladbar ('+e.message+') – Bots nutzen den Ersatz.');return null}
 }
 
-const ZEITEN={einlass:2000,runde:30000,kasse:1500,abrechnung:4000};
+const ZEITEN={einlass:2000,runde:30000,kasse:1500,abrechnung:12000};   // abrechnung = Shop-Phase
 function raum(nBots,o){
  const players=['ich',...Array.from({length:nBots},(_,i)=>'bot-'+i)];
  const info={};players.forEach((u,i)=>info[u]={name:u==='ich'?'Ich':'Bot '+i,avatar:null});
@@ -109,6 +109,8 @@ function partieTesten(tag,nBots,seed){
  pruefe(tag+' meine Züge gezählt',p.statistik.zuege>5,p.statistik.zuege);
  const botZuege=Object.values(S.spieler).filter(x=>CL.istBot(x.uid)).map(x=>x.statistik.zuege);
  pruefe(tag+' jeder Bot hat gespielt',botZuege.every(z=>z>0),botZuege);
+ const laden=Object.values(S.spieler).reduce((n,x)=>n+x.statistik.gekauft+x.statistik.schilde,0);
+ pruefe(tag+' Bots kaufen im Laden (Schlucke/Schilde)',laden>0,laden);
  /* Schreib-Abstände: normale Schreibvorgänge ≥ 3 s, eilige ≥ 0,8 s, Phasenwechsel sofort */
  let zuKnapp=null;for(let i=1;i<e.schreibZeiten.length;i++){const a=e.schreibZeiten[i-1],b=e.schreibZeiten[i];if(b.t-a.t<800&&!b.phase&&!zuKnapp)zuKnapp={a,b}}
  pruefe(tag+' kein Schreiben schneller als 0,8 s (außer Phasenwechsel)',!zuKnapp,zuKnapp);

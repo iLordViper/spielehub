@@ -2,8 +2,8 @@
    Geprüft:
      - neuesSpiel (Grenzen, Startchips), Phasen einlass → runde → kasse → abrechnung → … → ende
      - Züge: Chips, Rundengewinn, Deckel maxQuote, Fehler (zu wenig Chips, falsche Phase, Unsinn)
-     - Extras → Schlucke (Jackpot, Blackjack, Volltreffer, Kugelfall, Null), Pleite + Notkredit
-     - Rundenwertung: Platz 4/2/1, Gleichstand, Letzter ohne Belohnung, Bonus je 500, Verlierer trinkt,
+     - Extras bringen nur Chips (keine Sofort-Schlucke), Shop-Phase (Schlucke/Schilde kaufen), Pleite = Notkredit ohne Trinken
+     - Rundenwertung: Platz 3/2/1, Gleichstand, Letzter ohne Belohnung, Verlierer trinkt, Shop + Schild,
        Highroller-Runde doppelt, alle gleich = nichts
      - Verteilen (Guthaben, in Teilen, locker max 2), Härtegrade, ohne Alkohol
      - späte Züge (Phase kasse zählt, abrechnung zählt nicht zum Rundengewinn)
@@ -73,26 +73,63 @@ function an(S,uid,e){const r=L.eingabe(S,uid,e);if(r.fehler)throw new Error(uid+
  pruefe('Ereignis zug',r.ereignisse.some(e=>e.art==='zug'&&e.netto===10*K.MAX_QUOTE_STD-10));
 }
 
-/* ---------- Extras ---------- */
+/* ---------- Extras: nur Chips, KEINE Sofort-Schlucke (seit 12.12.2026) ---------- */
 {
  const S=inRunde(neu(3));
  let r=an(S,'s1',zug(10,5000,{jackpot:true}));
- pruefe('Jackpot 5 Guthaben',r.S.spieler.s1.zuVerteilen===5);
+ pruefe('Jackpot: kein Guthaben',r.S.spieler.s1.zuVerteilen===0&&!(r.S.befehle||[]).length);
  pruefe('Jackpot-Ereignis',r.ereignisse.some(e=>e.art==='jackpot'));
  pruefe('Jackpot gezählt',r.S.spieler.s1.statistik.jackpots===1);
- r=an(S,'s1',zug(10,25,{blackjack:true},'blackjack'));pruefe('Blackjack 1',r.S.spieler.s1.zuVerteilen===1);
- r=an(S,'s1',zug(10,360,{volltreffer:true},'roulette'));pruefe('Volltreffer 3',r.S.spieler.s1.zuVerteilen===3);
- r=an(S,'s1',zug(10,120,{gross:true,faktor:12},'kugelfall'));pruefe('Kugelfall 2',r.S.spieler.s1.zuVerteilen===2);
- r=an(S,'s1',zug(10,0,{null:true},'roulette'));
- pruefe('Null trinkt 1',r.S.spieler.s1.getrunken===1&&r.S.befehle.length===1&&r.S.befehle[0].grund==='null');
- /* Härte */
- const E=inRunde(neu(3,{haerte:'eskalation'}));
- r=an(E,'s1',zug(10,5000,{jackpot:true}));pruefe('Eskalation Jackpot 8',r.S.spieler.s1.zuVerteilen===8,r.S.spieler.s1.zuVerteilen);
- const Lo=inRunde(neu(3,{haerte:'locker'}));
- r=an(Lo,'s1',zug(10,5000,{jackpot:true}));pruefe('Locker Jackpot 3',r.S.spieler.s1.zuVerteilen===3);
- pruefe('Locker Bedarf ≤ 2×andere',L.verteilBedarf(r.S,'s1')===3);
- const O=inRunde(neu(3,{ohneAlkohol:true}));
- r=an(O,'s1',zug(10,0,{null:true},'roulette'));pruefe('ohne Alkohol strafe',r.S.befehle[0].strafe===true);
+ for(const [x,sp] of [[{blackjack:true},'blackjack'],[{volltreffer:true},'roulette'],[{gross:true,faktor:12},'kugelfall'],[{freispiele:true},'automat'],[{null:true},'roulette']]){
+  r=an(S,'s1',zug(10,20,x,sp));
+  pruefe('kein Sofort-Schluck: '+Object.keys(x)[0],r.S.spieler.s1.zuVerteilen===0&&r.S.spieler.s1.getrunken===0&&!(r.S.befehle||[]).length);
+ }
+ r=an(S,'s1',zug(10,80,{freispiele:true},'automat'));pruefe('Freispiele im Ereignis',r.ereignisse.some(e=>e.art==='zug'&&e.extra.freispiele));
+ pruefe('EXTRA_SCHLUCKE leer',Object.keys(K.EXTRA_SCHLUCKE).length===0);
+}
+/* ---------- Gewinn-Bonus aus (seit Shop-Phase) ---------- */
+pruefe('Bonus aus',L.bonusSchlucke(5000)===0&&K.BONUS_MAX===0);
+
+/* ---------- Shop-Phase: Schlucke und Schilde kaufen ---------- */
+{
+ const P=L.shopPreis;
+ pruefe('Preis 1/2/3 Stück',P(0,1)===100&&P(0,2)===300&&P(0,3)===600&&P(2,1)===300,[P(0,1),P(0,2),P(0,3),P(2,1)]);
+ let S=inRunde(neu(3));
+ pruefe('Laden zu in der Runde',L.eingabe(S,'s1',{art:'kaufen',an:{s2:1}}).fehler==='Der Laden hat nur nach der Runde offen');
+ S=L.weiter(S,S.phaseBis).S;S=L.weiter(S,S.phaseBis).S;
+ pruefe('Shop-Phase 60 s',S.phase==='abrechnung'&&K.ZEIT.abrechnung===60000);
+ let r=an(S,'s1',{art:'kaufen',an:{s2:2,s3:1}});
+ const p=r.S.spieler.s1;
+ pruefe('3 Schlucke kosten 600',p.chips===400&&p.gekauft===3&&p.statistik.shopChips===600,p);
+ pruefe('Schlucke kommen an',r.S.spieler.s2.getrunken===2&&r.S.spieler.s3.getrunken===1&&p.verteilt===3);
+ pruefe('Ereignis gekauft',r.ereignisse.some(e=>e.art==='gekauft'&&e.preis===600));
+ r=an(r.S,'s1',{art:'kaufen',an:{s2:1}});
+ pruefe('4. Schluck kostet 400',r.S.spieler.s1.chips===0,r.S.spieler.s1.chips);
+ pruefe('zu wenig Chips',L.eingabe(r.S,'s1',{art:'kaufen',an:{s2:1}}).fehler==='Zu wenig Chips');
+ pruefe('nicht an mich',!!L.eingabe(S,'s1',{art:'kaufen',an:{s1:1}}).fehler);
+ pruefe('0 Schlucke',!!L.eingabe(S,'s1',{art:'kaufen',an:{s2:0}}).fehler);
+ /* pleite nach dem Laden → Notkredit zum Rundenstart */
+ const N=L.weiter(r.S,r.S.phaseBis);
+ pruefe('alles ausgegeben → Notkredit beim Rundenstart',N.S.spieler.s1.chips===300&&N.S.spieler.s1.kredit===300&&N.ereignisse.some(e=>e.art==='pleite'),N.S.spieler.s1);
+ pruefe('Zähler neue Runde zurück',N.S.spieler.s1.gekauft===0);
+ /* Schilde */
+ r=an(S,'s2',{art:'schild',anzahl:2});
+ pruefe('2 Schilde kosten 300',r.S.spieler.s2.chips===700&&r.S.spieler.s2.schild===2);
+ let r2=an(r.S,'s1',{art:'kaufen',an:{s2:3}});
+ pruefe('Schild wehrt 2 von 3 ab',r2.S.spieler.s2.getrunken===1&&r2.S.spieler.s2.schild===0&&r2.ereignisse.some(e=>e.art==='abgewehrt'&&e.anzahl===2),r2.S.spieler.s2);
+ pruefe('abgewehrt gezählt',r2.S.spieler.s2.statistik.abgewehrt===2);
+ r=an(r.S,'s2',{art:'schild',anzahl:1});
+ pruefe('3. Schild kostet 300',r.S.spieler.s2.chips===400&&r.S.spieler.s2.schild===3);
+ r2=an(r.S,'s1',{art:'kaufen',an:{s2:1}});
+ pruefe('ganz abgewehrt: kein Befehl',r2.S.spieler.s2.getrunken===0&&!r2.S.befehle.some(b=>b.an==='s2'));
+ pruefe('Schild ungültig',!!L.eingabe(S,'s2',{art:'schild',anzahl:0}).fehler);
+ /* Schild schützt auch vor Casino-Schlucken (Verlierer) */
+ let V=inRunde(neu(3));V=an(V,'s3',zug(200,0)).S;V.spieler.s3.schild=5;
+ V=L.weiter(V,V.phaseBis).S;V=L.weiter(V,V.phaseBis).S;
+ pruefe('Schild gegen Verlierer-Schlucke',V.spieler.s3.getrunken===0&&V.spieler.s3.schild===3,V.spieler.s3);
+ /* Bot im Laden */
+ const b=L.botShop(S,'s1');pruefe('botShop gültig oder null',b===null||!L.eingabe(S,'s1',b).fehler,b);
+ pruefe('botShop nur in der Shop-Phase',L.botShop(inRunde(neu(3)),'s1')===null);
 }
 
 /* ---------- Pleite ---------- */
@@ -101,7 +138,7 @@ function an(S,uid,e){const r=L.eingabe(S,uid,e);if(r.fehler)throw new Error(uid+
  let r=an(S,'s1',zug(995,0));S=r.S;
  const p=S.spieler.s1;
  pruefe('Notkredit',p.chips===305&&p.kredit===300&&p.pleiten===1,p);
- pruefe('Pleite trinkt 2',p.getrunken===2&&r.ereignisse.some(e=>e.art==='pleite'));
+ pruefe('Pleite: Ereignis, aber kein Trinken',p.getrunken===0&&r.ereignisse.some(e=>e.art==='pleite'));
  pruefe('Vermögen',L.vermoegen(p)===5);
  pruefe('Rundengewinn ohne Kredit',p.gewinn===-995);
  r=an(S,'s1',zug(305,0));
@@ -113,7 +150,7 @@ function an(S,uid,e){const r=L.eingabe(S,uid,e);if(r.fehler)throw new Error(uid+
 /* ---------- Verteilen ---------- */
 {
  let S=inRunde(neu(4));
- S=an(S,'s1',zug(10,5000,{jackpot:true})).S;
+ S.spieler.s1.zuVerteilen=5;                 // Guthaben direkt setzen (kommt sonst aus der Rundenwertung)
  pruefe('Verteilen ohne Guthaben',L.eingabe(S,'s2',{art:'verteilen',an:{s1:1}}).fehler==='Du hast nichts zu verteilen');
  pruefe('Nicht an mich',!!L.eingabe(S,'s1',{art:'verteilen',an:{s1:1}}).fehler);
  pruefe('Zu viel',!!L.eingabe(S,'s1',{art:'verteilen',an:{s2:6}}).fehler);
@@ -128,7 +165,7 @@ function an(S,uid,e){const r=L.eingabe(S,uid,e);if(r.fehler)throw new Error(uid+
  pruefe('botGuthaben ohne Guthaben null',L.botGuthaben(S,'s2')===null);
  /* locker: höchstens 2 je Person, auch in Teilen */
  let Lo=inRunde(neu(2,{haerte:'locker'}));
- Lo=an(Lo,'s1',zug(10,5000,{jackpot:true})).S;
+ Lo.spieler.s1.zuVerteilen=3;
  pruefe('Locker Bedarf 2 (1 Mitspieler)',L.verteilBedarf(Lo,'s1')===2);
  pruefe('Locker 3 an einen',!!L.eingabe(Lo,'s1',{art:'verteilen',an:{s2:3}}).fehler);
  r=an(Lo,'s1',{art:'verteilen',an:{s2:1}});
@@ -148,17 +185,17 @@ function werte(n,gewinne,o){
  let r=werte(4,[300,100,-50,-200]);let S=r.S;
  const E=u=>S.rundenErgebnis.find(e=>e.uid===u);
  pruefe('abrechnung',S.phase==='abrechnung'&&S.rundenErgebnis.length===4);
- pruefe('Platz 1 → 4',E('s1').platz===1&&E('s1').verteilen===4&&S.spieler.s1.zuVerteilen===4);
- pruefe('Platz 2 → 2',E('s2').verteilen===2);
+ pruefe('Platz 1 → 3',E('s1').platz===1&&E('s1').verteilen===3&&S.spieler.s1.zuVerteilen===3,E('s1'));
+ pruefe('Platz 2 → 2',E('s2').verteilen===2,E('s2'));
  pruefe('Platz 3 → 1',E('s3').verteilen===1);
  pruefe('Letzter nichts, trinkt 2',E('s4').verteilen===0&&E('s4').trinken===2&&S.spieler.s4.getrunken===2);
  pruefe('Rundensieg gezählt',S.spieler.s1.statistik.rundenSiege===1);
  pruefe('Ereignis abrechnung',r.ereignisse.some(e=>e.art==='abrechnung'));
  r=werte(3,[1700,1700,-10]);S=r.S;
- pruefe('Gleichstand Platz 1 + Bonus 3',E('s1').platz===1&&E('s2').platz===1&&E('s1').verteilen===4+3&&E('s2').verteilen===7,S.rundenErgebnis);
+ pruefe('Gleichstand Platz 1',E('s1').platz===1&&E('s2').platz===1&&E('s1').verteilen===3&&E('s2').verteilen===3,S.rundenErgebnis);
  pruefe('Gleichstand → nächster Platz 3',E('s3').platz===3&&E('s3').verteilen===0&&E('s3').trinken===2);
  r=werte(2,[5000,-100]);S=r.S;
- pruefe('Bonus höchstens 4',E('s1').verteilen===4+4);
+ pruefe('kein Bonus mehr (Laden)',E('s1').verteilen===3);
  pruefe('2 Spieler: Zweiter nichts',E('s2').verteilen===0&&E('s2').trinken===2);
  r=werte(3,[0,0,0]);S=r.S;
  pruefe('alle gleich: nichts',S.rundenErgebnis.every(e=>e.verteilen===0&&e.trinken===0));
@@ -172,12 +209,17 @@ function werte(n,gewinne,o){
  pruefe('Runde 2 Highroller',r2.ereignisse.some(e=>e.art==='rundeStart'&&e.highroller));
  H2=an(r2.S,"s1",Object.assign(zug(100,400),{r:2})).S;H2=an(H2,"s2",Object.assign(zug(100,200),{r:2})).S;
  H2=L.weiter(H2,H2.phaseBis).S;H2=L.weiter(H2,H2.phaseBis).S;
- pruefe('Highroller doppelt',H2.rundenErgebnis.find(e=>e.uid==='s1').verteilen===8&&H2.rundenErgebnis.find(e=>e.uid==='s2').verteilen===4,H2.rundenErgebnis);
+ pruefe('Highroller: Platz doppelt',H2.rundenErgebnis.find(e=>e.uid==='s1').verteilen===6&&H2.rundenErgebnis.find(e=>e.uid==='s2').verteilen===4,H2.rundenErgebnis);
  const re=L.weiter(H2,H2.phaseBis);
  pruefe('nach letzter Abrechnung: ende',re.S.phase==='ende'&&re.S.sieger==='s1'&&re.ereignisse.some(e=>e.art==='ende'));
+ /* Eskalation, ohne Alkohol */
+ r=werte(4,[300,100,-50,-200],{haerte:'eskalation'});S=r.S;
+ pruefe('Eskalation ×1,5 (aufgerundet)',E('s1').verteilen===5&&E('s4').trinken===3,E('s1'));
+ r=werte(3,[300,-10,-200],{ohneAlkohol:true});S=r.S;
+ pruefe('ohne Alkohol: Verlierer bekommt Strafpunkte',S.befehle.some(b=>b.an==='s3'&&b.strafe===true));
  /* Locker */
  r=werte(4,[300,100,-50,-200],{haerte:'locker'});S=r.S;
- pruefe('Locker Platz 1 → 2',E('s1').verteilen===2&&E('s4').trinken===1);
+ pruefe('Locker halbiert (aufgerundet)',E('s1').verteilen===2&&E('s4').trinken===1,E('s1'));
 }
 
 /* ---------- späte Züge ---------- */
@@ -209,6 +251,7 @@ function partie(n,seed,haerte,ohne){
     if(r.fehler){problem='Zug abgelehnt: '+r.fehler;break}S=r.S}
   }
   for(const u of S.reihenfolge){const b=L.botGuthaben(S,u);if(b&&rnd()<.2){const r=L.eingabe(S,u,b);if(r.fehler){problem='Verteilen: '+r.fehler;break}S=r.S}}
+  for(const u of S.reihenfolge){const b=L.botShop(S,u);if(b&&rnd()<.3){const r=L.eingabe(S,u,b);if(r.fehler){problem='Laden: '+r.fehler+' '+JSON.stringify(b);break}S=r.S}}
   const f=fsFehler(S,'S');if(f){problem=f;break}
   if(Object.values(S.spieler).some(p=>p.chips<0||p.zuVerteilen<0)){problem='negativ';break}
   if(problem)break;

@@ -138,6 +138,8 @@ body.inspiel #app{display:none}
 /* Platte (Casino-Spiel) von unten */
 #platte{position:absolute;z-index:8;left:0;right:0;bottom:0;height:min(62svh,560px);min-height:330px;display:flex;flex-direction:column;background:linear-gradient(#1F0A33,#0E0418);border-radius:24px 24px 0 0;box-shadow:0 -3px 0 rgba(255,197,61,.45),0 -12px 40px rgba(0,0,0,.7);transform:translateY(105%);transition:transform .32s cubic-bezier(.2,1,.3,1);padding-bottom:env(safe-area-inset-bottom,0px)}
 #platte.auf{transform:none}
+/* Vollbild (def.vollbild, z. B. Automat): die ganze Halle unter der Leiste – Uhr und Chips bleiben oben sichtbar */
+#platte.voll{height:100%;min-height:0;border-radius:0;box-shadow:none}
 #pinhalt{position:relative;flex:1;min-height:0}
 /* Karten in der Mitte (Rundenstart, Kassensturz …) */
 #karte{position:absolute;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:none}
@@ -182,6 +184,18 @@ body.inspiel #app{display:none}
 .leute .minus{position:absolute;top:3px;left:3px;width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.35);font-size:20px;font-weight:900;display:grid;place-items:center}
 .rest{display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border-radius:99px;background:var(--pink);color:#fff;font-family:var(--font-display);font-size:18px}
 .rest.null{background:var(--mint);color:#06281A}
+.shopuhr{flex:none;text-align:center;line-height:1;min-width:56px;padding:6px 8px;border-radius:14px;background:rgba(0,0,0,.35);border:1.5px solid rgba(255,197,61,.5)}
+.shopuhr span{display:block;font-family:var(--font-display);font-size:26px;color:var(--gold);font-variant-numeric:tabular-nums}
+.shopuhr small{font-size:10px;font-weight:900;color:var(--muted)}
+.laden{margin-top:12px;border-radius:18px;padding:12px;background:linear-gradient(160deg,rgba(255,197,61,.12),rgba(138,59,255,.14));border:1.5px solid rgba(255,197,61,.4)}
+.ladenkopf{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px}
+.ladenkopf .rest{font-size:13px;font-weight:900;color:var(--gold);white-space:nowrap}
+.laden .t2{margin-top:3px;font-size:12.5px;color:var(--muted);font-weight:800;line-height:1.35}
+.ladenzeile{display:flex;gap:8px;margin-top:8px}.ladenzeile .btn:first-child{flex:1}
+.schildbox{display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.3)}
+.schildbox>div{flex:1;min-width:0}.schildbox small{display:block;font-size:12px;color:var(--muted);font-weight:800}
+.schildbox .btn{min-height:46px;white-space:nowrap}
+.meine .schildz{color:#9FE3FF}
 .meinerg{margin-top:12px;border-radius:16px;padding:12px;text-align:center;background:linear-gradient(150deg,rgba(255,197,61,.18),rgba(255,62,165,.14));border:1.5px solid rgba(255,197,61,.45);font-weight:900}
 .meinerg b{font-family:var(--font-display);font-weight:400;font-size:30px;display:block}
 .weiterin{margin-top:10px;text-align:center;font-weight:900;color:var(--muted);font-size:13px}
@@ -260,6 +274,7 @@ body.inspiel #app{display:none}
 <script src="steuerung.js"></script>
 <script src="grafik.js"></script>
 <script src="demo-db.js"></script>
+<script src="tv.js"></script><!-- TV-Ansicht ?tv=CODE (CCTV), siehe docs/casinoclash.md „TV-Ansicht“ -->
 <script>
 /* ==========================================================================
    SPIELLOGIK DER SEITE
@@ -290,7 +305,7 @@ const BOTS=['Kai','Lena','Tom','Mia','Ben','Sophie','Jonas','Lea','Finn','Emma',
 const MEDAILLE=['🥇','🥈','🥉'];
 const SPIEL_KNOPF={automat:['🎰','Spielen'],blackjack:['🃏','Hinsetzen'],roulette:['🎡','Setzen'],kugelfall:['🔻','Spielen']};
 const GRUND={platz:'🏆 Rundenplatz',bonus:'💰 Gewinn-Bonus',verlierer:'📉 größter Verlierer der Runde',jackpot:'🎰 Jackpot',blackjack:'🃏 Blackjack',
- volltreffer:'🎯 Roulette-Volltreffer',gross:'🔻 Kugelfall-Volltreffer',null:'0️⃣ Kugel auf Null',pleite:'💸 Pleite',verteilt:''};
+ volltreffer:'🎯 Roulette-Volltreffer',gross:'🔻 Kugelfall-Volltreffer',freispiele:'🎰 Freispiele',null:'0️⃣ Kugel auf Null',pleite:'💸 Pleite',verteilt:'',gekauft:'🛒 gekauft'};
 const EHRUNG={highroller:['💎','Highroller','größter Einzelgewinn',w=>chips(w)+' Chips'],jackpotjaeger:['🎰','Jackpot-Jäger','die meisten Jackpots',w=>w+'×'],
  pechvogel:['🐦','Pechvogel','am öftesten pleite',w=>w+'×'],wirt:['🍻','Wirt des Abends','die meisten Schlucke verteilt',w=>w],
  durstig:['🍺','Durstigster Gast','am meisten getrunken',w=>w],zocker:['🎲','Zocker','die meisten Chips eingesetzt',w=>chips(w)]};
@@ -442,7 +457,7 @@ const quoten=()=>{const q={};for(const d of SP.liste())q[d.id]=d.maxQuote||K.MAX
 async function starten(){
  const R=Z.R;if(!R||R.host!==Z.uid||R.status!=='lobby')return;
  if(R.players.length<MIN_SPIELER){toast('Mindestens 2 Leute.');return}
- const patch=CL.startPatch(R,{jetzt:Date.now(),seed:Math.floor(Math.random()*2147483647),quoten:quoten(),zeiten:SCHNELL?{runde:45000,abrechnung:12000}:null});
+ const patch=CL.startPatch(R,{jetzt:Date.now(),seed:Math.floor(Math.random()*2147483647),quoten:quoten(),zeiten:SCHNELL?{runde:45000,abrechnung:30000}:null});
  patch.leiter=Z.uid;
  try{await DB().runTransaction(async tx=>{const s=await tx.get(Z.ref);const d=s.exists?s.data():null;if(!d||d.status!=='lobby'||d.host!==Z.uid)throw new Error('nicht');tx.update(Z.ref,patch)})}
  catch(e){console.error(e);toast('Starten hat nicht geklappt.')}
@@ -487,7 +502,7 @@ async function takt(){
 function eingeben(e){
  Z.nZaehler=Math.max(Date.now(),Z.nZaehler+1);
  Z.liste.push({n:Z.nZaehler,e});
- if(e.art==='verteilen'||(e.extra&&Object.keys(e.extra).some(k=>e.extra[k]===true)))Z.eilig=true;
+ if(e.art==='verteilen'||e.art==='kaufen'||e.art==='schild'||(e.extra&&Object.keys(e.extra).some(k=>e.extra[k]===true)))Z.eilig=true;
  Z.datenNeu=true;renderBar();
  sendenPruefen();
 }
@@ -513,7 +528,16 @@ function offenNetto(nurRunde){
  for(const x of Z.liste){const e=x.e;if(e.art!=='zug')continue;if(nurRunde&&S&&e.r!==S.runde)continue;n+=e.gewinn-e.einsatz}
  return n;
 }
-function lokaleChips(){const S=Z.R&&Z.R.spiel;const p=S&&S.spieler[Z.uid];if(!p)return 0;return Math.max(0,p.chips+offenNetto(false)-Z.einsatzOffen)}
+/* Noch nicht bestätigte Laden-Käufe: Kosten werden wie in CCLogik gestaffelt gerechnet. */
+function offenShop(){
+ const S=Z.R&&Z.R.spiel;const p=S&&S.spieler[Z.uid];const o={kosten:0,schlucke:0,schilde:0,verteilt:0};if(!p)return o;
+ for(const x of Z.liste){const e=x.e;
+  if(e.art==='kaufen'){const k=Object.values(e.an||{}).reduce((a,b)=>a+b,0);o.kosten+=L.shopPreis(p.gekauft+o.schlucke,k);o.schlucke+=k}
+  else if(e.art==='schild'){o.kosten+=L.shopPreis(p.schildGekauft+o.schilde,e.anzahl);o.schilde+=e.anzahl}
+  else if(e.art==='verteilen')o.verteilt+=Object.values(e.an||{}).reduce((a,b)=>a+b,0)}
+ return o;
+}
+function lokaleChips(){const S=Z.R&&Z.R.spiel;const p=S&&S.spieler[Z.uid];if(!p)return 0;return Math.max(0,p.chips+offenNetto(false)-Z.einsatzOffen-offenShop().kosten)}
 function lokalerGewinn(){const S=Z.R&&Z.R.spiel;const p=S&&S.spieler[Z.uid];if(!p)return 0;const lauf=S.phase==='runde'||S.phase==='kasse';return p.gewinn+(lauf?offenNetto(true):0)}
 
 /* ---------- 7. Casino-Ansicht ----------
@@ -584,7 +608,7 @@ function renderBar(){
  const gw=lokalerGewinn();
  const h=`<button class="gb" data-a="spielMenue" aria-label="Menü">☰</button>
  <div class="uhrbox" id="uhrbox"><small>${S.phase==='einlass'?'Einlass':S.phase==='abrechnung'?'Pause':S.runde===S.runden&&S.runden>1?'💎 Runde':'Runde '+S.runde+'/'+S.runden}</small><b id="uhrzeit">–:––</b></div>
- <div class="meine">${p?`<span class="chips" aria-label="Deine Chips">🟡 ${chips(lokaleChips())}</span>${S.phase==='runde'||S.phase==='kasse'?`<span class="${gw>0?'plus':gw<0?'minus':''}" aria-label="Gewinn dieser Runde">${vorz(gw)}</span>`:''}${p.zuVerteilen>0?`<span class="gut" data-a="verteilAuf" role="button" tabindex="0" aria-label="${p.zuVerteilen} zu verteilen">🎁${p.zuVerteilen}</span>`:`<span>${ohne?'📝':'🍺'}${p.getrunken}</span>`}`:'<span>👀 Zuschauer</span>'}</div>`;
+ <div class="meine">${p?`<span class="chips" aria-label="Deine Chips">🟡 ${chips(lokaleChips())}</span>${S.phase==='runde'||S.phase==='kasse'?`<span class="${gw>0?'plus':gw<0?'minus':''}" aria-label="Gewinn dieser Runde">${vorz(gw)}</span>`:''}${p.schild>0?`<span class="schildz" aria-label="Schilde">🛡️${p.schild}</span>`:''}${p.zuVerteilen>0?`<span class="gut" data-a="verteilAuf" role="button" tabindex="0" aria-label="${p.zuVerteilen} zu verteilen">🎁${p.zuVerteilen}</span>`:`<span>${ohne?'📝':'🍺'}${p.getrunken}</span>`}`:'<span>👀 Zuschauer</span>'}</div>`;
  if(h!==Z.barHTML){Z.barHTML=h;$('#gbar').innerHTML=h;uhr()}
 }
 /* Uhr oben, Lichter, Musik, Tick in den letzten Sekunden (alle 250 ms). */
@@ -637,12 +661,15 @@ function platteAuf(st){
   zufall:()=>Math.random(),jetzt:jetztL,runde:S.rundeInfo,
   ton:(n,w)=>ton(n,w),vibrieren:m=>vib(m),schliessen:()=>platteZu()};
  try{Z.platte=def.oeffnen(el,opt)||{}}catch(e){console.error(e);toast('Das Spiel hakt gerade.');Z.platte=null;Z.station=null;return}
- $('#platte').classList.add('auf');if(Z.rand)Z.rand.unten=$('#platte').offsetHeight;Z.nahe=null;ton('klick');uhr();
+ $('#platte').classList.toggle('voll',!!def.vollbild);$('#platte').classList.add('auf');if(Z.rand)Z.rand.unten=$('#platte').offsetHeight;Z.nahe=null;
+ /* Zurück-Taste/-Geste am Handy schließt das Spiel statt das Casino zu verlassen */
+ try{history.pushState({ccPlatte:1},'');Z.platteZurueck=true}catch(e){}ton('klick');uhr();
 }
 function platteZu(still){
  if(!Z.platte&&!Z.station)return;
  /* erst abmelden, dann schließen – das Spiel ruft beim ✕ selbst opt.schliessen() auf (kein Doppelaufruf) */
  const pl=Z.platte;Z.platte=null;Z.station=null;
+ if(Z.platteZurueck){Z.platteZurueck=false;try{if(history.state&&history.state.ccPlatte)history.back()}catch(e){}}
  try{pl&&pl.schliessen&&pl.schliessen()}catch(e){console.warn(e)}if(Z.rand)Z.rand.unten=0;const p=$('#platte');if(p)p.classList.remove('auf');
  setTimeout(()=>{const el=$('#pinhalt');if(el&&!Z.platte)el.innerHTML=''},350);
  if(!still)ton('klick');uhr();
@@ -650,6 +677,7 @@ function platteZu(still){
 /* Eigene Gewinne sofort zeigen (Blase, Effekt) – die anderen sehen es mit dem nächsten Paket. */
 function zugRueckmeldung(st,einsatz,gewinn,x){
  const netto=gewinn-einsatz;if(!Z.G)return;
+ if(x.freispiele&&Z.G.stationsLicht)try{Z.G.stationsLicht(st.id,'freispiel',4500)}catch(e){}
  if(x.jackpot){Z.G.effekt('jackpot',st.id);confetti(60)}
  else if(netto>=einsatz*5&&netto>=200)Z.G.effekt('grossgewinn',st.id);
  else if(netto>0)Z.G.effekt('gewinn',st.id);
@@ -671,6 +699,7 @@ function beiEreignis(e,still){
  switch(e.art){
   case'zug':if(e.uid!==ich&&!still&&Z.G){
    if(e.netto>0&&e.netto>=100)Z.G.blase(e.uid,'💰 '+vorz(e.netto),1800);
+   if(e.extra.freispiele&&e.station&&Z.G.stationsLicht)try{Z.G.stationsLicht(e.station,'freispiel',4500)}catch(x){}
    if(e.station&&e.netto>=e.einsatz*5&&e.netto>=300&&!e.extra.jackpot)Z.G.effekt('grossgewinn',e.station)}
    break;
   case'jackpot':if(!still){if(e.uid!==ich){ticker(`🎰 JACKPOT für ${n(e.uid)}: ${chips(e.gewinn)} Chips!`);ton('jackpot');if(Z.G&&e.station)Z.G.effekt('jackpot',e.station)}}break;
@@ -680,6 +709,10 @@ function beiEreignis(e,still){
    if(e.an===ich&&e.n>Z.befGesehen){Z.befGesehen=e.n;if(!still)trinkAuf(e)}
    else if(e.an!==ich&&!still){ticker(`${S.ohneAlkohol?'📝':'🍺'} ${n(e.an)}: ${wort(e.anzahl,S.ohneAlkohol)}${e.von?' von '+n(e.von):''} ${grundText(e.grund)?'· '+grundText(e.grund):''}`);const o=figOrt(e.an);if(Z.G&&o)Z.G.effekt('trink',o)}
    break;
+  case'abgewehrt':if(!still){ticker(e.uid===ich?`🛡️ Dein Schild wehrt ${wort(e.anzahl,S.ohneAlkohol)} ab!${e.rest?' Noch '+e.rest+' 🛡️':''}`:`🛡️ ${nameVon(e.uid)} wehrt ${wort(e.anzahl,S.ohneAlkohol)}${e.von?' von '+nameVon(e.von):''} ab!`);
+   if(Z.G)Z.G.blase(e.uid,'🛡️ −'+e.anzahl,1800);if(e.uid===ich){ton('chip');vib([20,30,20])}}break;
+  case'gekauft':if(!still&&e.uid!==ich)ticker(`🛒 ${nameVon(e.uid)} kauft ${wort(e.anzahl,S.ohneAlkohol)} für ${chips(e.preis)} Chips`);break;
+  case'schild':if(!still&&e.uid!==ich)ticker(`🛡️ ${nameVon(e.uid)} kauft ein Schild (${e.schild} 🛡️)`);break;
   case'wasserpause':if(!still&&e.uid===ich)toast('💧 Zeit für ein Glas Wasser!',{ms:4000});break;
  }
 }
@@ -695,7 +728,7 @@ function phaseWechsel(S){
    platteZu(true);for(const d of SP.liste())try{d.rundenende&&d.rundenende()}catch(e){}
    zeigeKarte(`<div class="em">🛑</div><h3>Rien ne va plus!</h3><p>Kassensturz – gleich wird abgerechnet.</p>`,2600,['#E5484D','#4A0E2A']);
    ton('rundeEnde');vib([80,50,80]);break;
-  case'abrechnung':ton('muenzen');blattAuf('abrechnung');break;
+  case'abrechnung':ton('muenzen');Z.vt={key:'',an:{}};blattAuf('abrechnung');break;
   case'ende':platteZu(true);break;
  }
 }
@@ -739,14 +772,44 @@ function abrechnungHTML(S){
  const erg=S.rundenErgebnis||[];const ohne=S.ohneAlkohol;const ich=erg.find(x=>x.uid===Z.uid);
  const sek=Math.max(0,Math.ceil((S.phaseBis-jetztL())/1000));
  const naechste=S.runde>=S.runden?'Gleich: Siegerehrung':`Nächste Runde in <span data-bis="${S.phaseBis}" class="cd">${sek}</span> s`;
- let h=`<div class="fk"><div class="tx"><div class="t1">💰 Runde ${S.runde} abgerechnet</div><div class="t2">${S.runde===S.runden&&S.runden>1?'💎 Highroller-Runde: Platz-Schlucke doppelt':'Platz 1/2/3 verteilen 4/2/1 · je 500 Gewinn +1'}</div></div></div>`;
- h+=`<div class="rang">${erg.map(x=>`<div class="${x.uid===Z.uid?'ich':''}"><span class="pl">${MEDAILLE[x.platz-1]||x.platz+'.'}</span>${avVon(x.uid)}<span class="nm">${esc(nameVon(x.uid))}</span><span class="w ${x.gewinn>0?'plus':x.gewinn<0?'minus':''}">${vorz(x.gewinn)}</span><span class="s">${x.verteilen?'🎁'+x.verteilen:''}${x.trinken?' '+(ohne?'📝':'🍺')+x.trinken:''}</span></div>`).join('')}</div>`;
+ let h=`<div class="fk"><div class="tx"><div class="t1">🛒 Shop-Phase · Runde ${S.runde}</div><div class="t2">${S.runde===S.runden&&S.runden>1?'💎 Highroller-Runde: Platz-Schlucke doppelt':'Platz 1/2/3 verteilt 3/2/1 gratis · mehr gibt’s im Laden'}</div></div><div class="shopuhr"><span data-bis="${S.phaseBis}" class="cd">${sek}</span><small>Sek.</small></div></div>`;
  if(ich)h+=`<div class="meinerg">${ich.platz===1&&ich.gewinn>0?'🏆 Rundensieg!':'Deine Runde'}<b>${vorz(ich.gewinn)} Chips</b>${ich.verteilen?`🎁 +${ich.verteilen} zum Verteilen`:ich.trinken?`${esc(wort(ich.trinken,ohne))} für dich`:'Diesmal keine Schlucke'}</div>`;
- const n=L.verteilBedarf(S,Z.uid);
- if(n>0)h+=`<div style="margin-top:12px">${verteilPanel(S,n,true)}</div>`;
- else if(Z.liste.some(x=>x.e.art==='verteilen'))h+=`<div class="weiterin"><span class="spinner"></span> Wird verteilt …</div>`;
+ if(S.spieler[Z.uid])h+=ladenHTML(S);   // Laden zuerst: nur 60 s Zeit
+ h+=`<div class="rang" style="margin-top:12px">${erg.map(x=>`<div class="${x.uid===Z.uid?'ich':''}"><span class="pl">${MEDAILLE[x.platz-1]||x.platz+'.'}</span>${avVon(x.uid)}<span class="nm">${esc(nameVon(x.uid))}</span><span class="w ${x.gewinn>0?'plus':x.gewinn<0?'minus':''}">${vorz(x.gewinn)}</span><span class="s">${x.verteilen?'🎁'+x.verteilen:''}${x.trinken?' '+(ohne?'📝':'🍺')+x.trinken:''}</span></div>`).join('')}</div>`;
  h+=`<div class="weiterin">⏳ ${naechste}</div>`;
  return h;
+}
+/* 🛒 LADEN (Shop-Phase, 1 Minute nach jeder Runde): Leute antippen = +1 Schluck. Zuerst werden die
+   Gratis-Schlucke (Platz) verbraucht, alles darüber wird gekauft: Stückpreis je Runde 100, 200, 300 …
+   (CCLogik.shopPreis). 🛡️ Schild = 1 abgewehrter Schluck, eigener Preiszähler.
+   Gesendet wird {art:'verteilen'} für den Gratis-Teil und {art:'kaufen'} für den Rest – in dieser Reihenfolge.
+   So änderst du die Preise: CCLogik.KONST.SHOP.preisJe (logik.js) – die Seite rechnet automatisch mit. */
+function ladenStand(S){
+ const p=S.spieler[Z.uid];const off=offenShop();
+ const frei=Math.max(0,L.verteilBedarf(S,Z.uid)-off.verteilt);
+ const an=Z.vt.an;const summe=Object.values(an).reduce((a,b)=>a+b,0);
+ const gratis=Math.min(summe,frei),kauf=summe-gratis;const basis=p.gekauft+off.schlucke;
+ const preis=L.shopPreis(basis,kauf);const chipsJ=lokaleChips();
+ return{p,off,frei,summe,gratis,kauf,basis,preis,chipsJ,naechster:(basis+kauf+1)*K.SHOP.preisJe,
+  schildPreis:(p.schildGekauft+off.schilde+1)*K.SHOP.preisJe,schilde:p.schild+off.schilde};
+}
+function ladenHTML(S){
+ const key='laden:'+S.runde;if(Z.vt.key!==key)Z.vt={key,an:{}};
+ const st=ladenStand(S);const an=Z.vt.an;const ohne=S.ohneAlkohol;const max=(K.HAERTE[S.haerte]||{}).max||0;
+ const ziele=S.reihenfolge.filter(u=>u!==Z.uid&&S.spieler[u]);
+ const kannMehr=st.summe<st.frei||st.preis+st.naechster<=st.chipsJ;
+ const teile=[];if(st.gratis)teile.push(st.gratis+' gratis');if(st.kauf)teile.push(st.kauf+' kaufen · '+chips(st.preis)+' 🟡');
+ const knopf=st.summe?(ohne?'📝 ':'🍻 ')+teile.join(' + '):'Leute antippen';
+ const info=st.frei?`Erst ${st.frei} gratis (Platz), danach kostet jeder weitere ${chips(st.naechster)} 🟡 und mehr.`:`Jeder Schluck kostet mehr: ${chips(st.naechster)}, dann ${chips(st.naechster+K.SHOP.preisJe)} … 🟡`;
+ return `<div class="laden">
+ <div class="ladenkopf"><b>${ohne?'📝 Strafpunkte':'🍻 Schlucke'} verteilen</b><span class="rest">${st.frei-st.gratis>0?`🎁 ${st.frei-st.gratis} gratis`:'🛒 nächster '+chips(st.naechster)}</span></div>
+ <div class="t2">${info}${max?` · höchstens ${max} pro Person`:''}</div>
+ <div class="leute">${ziele.map(u=>{const k=an[u]||0;const q=S.spieler[u];const voll=(max&&k>=max)||!kannMehr;return `<div class="${k?'on':''}" data-a="vtPlus" data-v="${esc(u)}" role="button" tabindex="0" aria-label="${esc(nameVon(u))} +1"${voll?' aria-disabled="true"':''}>${avVon(u)}<span class="nm">${esc(nameVon(u))}</span><span class="sub">${ohne?'📝':'🍺'} ${q.getrunken}${q.schild?' · 🛡️'+q.schild:''}</span>${k?`<span class="anz">${k}</span><button class="minus" data-a="vtMinus" data-v="${esc(u)}" aria-label="weniger">−</button>`:''}</div>`}).join('')}</div>
+ <div class="ladenzeile"><button class="btn small ghost" data-a="vtZufall">🎲 Zufällig</button><button class="btn small ghost" data-a="vtLeer" ${st.summe?'':'disabled'} aria-label="zurücksetzen">↺</button></div>
+ <button class="wbtn" data-a="ladenGo" ${st.summe&&st.preis<=st.chipsJ?'':'disabled'}>${knopf}</button>
+ <div class="schildbox"><div><b>🛡️ Schild</b><small>wehrt 1 Schluck ab · du hast ${st.schilde}</small></div><button class="btn small" data-a="schildKaufen" ${st.schildPreis<=st.chipsJ?'':'disabled'}>+1 · ${chips(st.schildPreis)} 🟡</button></div>
+ ${Z.liste.some(x=>/verteilen|kaufen|schild/.test(x.e.art))?'<div class="weiterin"><span class="spinner"></span> Wird gebucht …</div>':''}
+ </div>`;
 }
 /* Schlucke verteilen: Karte antippen = +1, „−“ nimmt einen zurück. Locker: höchstens 2 je Person. */
 function verteilPanel(S,anz,teil){
@@ -790,9 +853,11 @@ function regelnHTML(){
  <li>Jeder startet mit <b>1.000 Chips</b> 🟡 – nur Spielgeld, nichts zu kaufen.</li>
  <li><b>Joystick</b>: Daumen unten aufsetzen und laufen. Vor einem Automaten oder Tisch erscheint <b>„Spielen“</b>.</li>
  <li>🎰 Automaten · 🃏 Blackjack · 🎡 Roulette (ein Kessel für alle, dreht alle 30 s) · 🔻 Kugelfall</li>
- <li>Jede Runde dauert <b>3 Minuten</b>. Danach Abrechnung: Platz 1/2/3 verteilen <b>4/2/1 Schlucke</b>, je 500 Chips Gewinn +1, der größte Verlierer trinkt 2.</li>
- <li>Sofort-Schlucke: Jackpot 5 · Blackjack 1 · Roulette-Volltreffer 3 · Kugelfall ab 10× 2. Kugel auf 0 = selbst 1 trinken.</li>
- <li><b>Pleite?</b> 2 trinken, dann Notkredit über 300 Chips (wird am Ende abgezogen).</li>
+ <li>Jede Runde dauert <b>3 Minuten</b>. Geschluckt wird <b>nur am Ende jeder Runde</b> – Jackpots und Freispiele bringen Chips, keine Schlucke.</li>
+ <li>Nach jeder Runde: <b>1 Minute Shop-Phase</b>. Platz 1/2/3 verteilt <b>3/2/1 Schlucke gratis</b>, der größte Verlierer trinkt 2.</li>
+ <li>🛒 Im Laden kaufst du mit Chips <b>weitere Schlucke</b> zum Verteilen: der 1. kostet 100, der 2. 200, der 3. 300 … (jede Runde neu). Gekaufte Chips fehlen am Ende in der Wertung!</li>
+ <li>🛡️ <b>Schild</b>: wehrt den nächsten Schluck ab, der dich trifft. Stapelbar, der Preis steigt genauso (100, 200, 300 …).</li>
+ <li><b>Pleite?</b> Notkredit über 300 Chips (wird am Ende abgezogen) – keiner fliegt raus.</li>
  <li>Am Ende gewinnt, wer die meisten Chips hat (minus Kredit). Die letzte Runde ist die 💎 Highroller-Runde.</li></ul>`;
 }
 const VIEWS={
@@ -828,6 +893,7 @@ raum(){
  return `<div class="qtop"><button class="xbtn" data-a="verlassenFrage" aria-label="Verlassen">‹</button><div class="qlabel">🎰 Warteraum</div><button class="xbtn" data-a="regeln" aria-label="Regeln">📜</button></div>
  <div class="codebox"><small>Code am Tisch</small><b>${esc(R.code||'????')}</b></div>
  <div class="acts" style="grid-template-columns:1fr 1fr;margin-top:6px"><button class="btn small" data-a="teilen">🔗 Link teilen</button><a class="btn small mint" href="https://wa.me/?text=${encodeURIComponent(`${myName()} lädt dich zu Casinoclash ein! 🎰 Code ${R.code} – ${url}`)}" target="_blank" rel="noopener">💬 WhatsApp</a></div>
+ ${host&&window.CCTV?CCTV.warteraumHTML(R,{demo:DEMO}):''}
  <h2 class="sec">Gäste <small>${n} / ${MAX_SPIELER}</small></h2><div class="pgrid">${slots.join('')}</div>
  ${DEMO&&host?`<div class="acts" style="grid-template-columns:1fr 1fr;margin-top:12px"><button class="btn small ghost" data-a="botsDazu" data-v="1" ${n>=MAX_SPIELER?'disabled':''}>🤖 + 1 Bot</button><button class="btn small ghost" data-a="botsDazu" data-v="9" ${n>=MAX_SPIELER?'disabled':''}>🤖 Auffüllen (10)</button></div>`:''}
  ${freunde.length&&host?`<h2 class="sec">Freunde einladen</h2><div class="list" style="display:grid;gap:8px">${freunde.map(([id,p])=>{const eing=(R.invited||[]).includes(id);return `<div class="row"><span class="av" style="width:42px;height:42px">${avatarSVG(p.avatar)}</span><div class="mid" style="flex:1;min-width:0"><div class="t1">${esc(p.name)}</div><div class="t2">${Z.onlineIds.has(id)?'🟢 online':'nicht online'}</div></div><button class="btn small${eing?' ghost':''}" data-a="einladen" data-v="${esc(id)}" ${eing?'disabled':''}>${eing?'Eingeladen':'Einladen'}</button></div>`}).join('')}</div>`:''}
@@ -903,14 +969,35 @@ const A={
  karteZu(){const k=$('#karte');if(k){clearTimeout(Z.karteT);k.hidden=true;k.innerHTML=''}},
  verteilAuf(){const S=Z.R&&Z.R.spiel;if(!S)return;if(S.phase==='abrechnung'){blattAuf('abrechnung');return}blattAuf('verteilen')},
  blattZu(){blattZu()},
- vtPlus(e,el,ev){if(ev.target.closest('.minus'))return;const S=Z.R.spiel;const u=el.dataset.v;const an=Z.vt.an;const anz=L.verteilBedarf(S,Z.uid);const summe=Object.values(an).reduce((a,b)=>a+b,0);const max=(K.HAERTE[S.haerte]||{}).max||0;
+ vtPlus(e,el,ev){if(ev.target.closest('.minus'))return;const S=Z.R.spiel;const u=el.dataset.v;const an=Z.vt.an;
+  if(Z.blatt==='abrechnung'&&S.phase==='abrechnung'){const st=ladenStand(S);const max=(K.HAERTE[S.haerte]||{}).max||0;
+   const geht=st.summe<st.frei||st.preis+st.naechster<=st.chipsJ;
+   if(!geht||(max&&(an[u]||0)>=max)){vib(10);if(!geht)toast('Nicht genug Chips für noch einen.');return}
+   an[u]=(an[u]||0)+1;ton(st.summe<st.frei?'chip':'muenzen');vib(8);Z.blattHTML='';blattZeichnen();return}
+  const anz=L.verteilBedarf(S,Z.uid);const summe=Object.values(an).reduce((a,b)=>a+b,0);const max=(K.HAERTE[S.haerte]||{}).max||0;
   if(summe>=anz||(max&&(an[u]||0)>=max)){vib(10);return}an[u]=(an[u]||0)+1;ton('chip');vib(8);Z.blattHTML='';blattZeichnen()},
  vtMinus(e,el){const an=Z.vt.an;const u=el.dataset.v;if(an[u]>1)an[u]--;else delete an[u];ton('klick');Z.blattHTML='';blattZeichnen()},
  vtLeer(){Z.vt.an={};Z.blattHTML='';blattZeichnen()},
- vtZufall(){const S=Z.R.spiel;const anz=L.verteilBedarf(S,Z.uid);const ziele=S.reihenfolge.filter(u=>u!==Z.uid&&S.spieler[u]);if(!ziele.length)return;const an=Z.vt.an;const max=(K.HAERTE[S.haerte]||{}).max||0;
+ vtZufall(){const S=Z.R.spiel;
+  /* Laden: Gratis-Schlucke zufällig verteilen; ohne Gratis-Rest kommt 1 gekaufter dazu */
+  if(Z.blatt==='abrechnung'&&S.phase==='abrechnung'){const ziele=S.reihenfolge.filter(u=>u!==Z.uid&&S.spieler[u]);if(!ziele.length)return;const max=(K.HAERTE[S.haerte]||{}).max||0;
+   let st=ladenStand(S);const ziel=Math.max(st.frei,st.summe+1);let sicher=0;
+   while(sicher++<200){st=ladenStand(S);if(st.summe>=ziel)break;if(st.summe>=st.frei&&st.preis+st.naechster>st.chipsJ)break;const u=pick(ziele);if(max&&(Z.vt.an[u]||0)>=max)continue;Z.vt.an[u]=(Z.vt.an[u]||0)+1}
+   ton('mischen');Z.blattHTML='';blattZeichnen();return}
+  const anz=L.verteilBedarf(S,Z.uid);const ziele=S.reihenfolge.filter(u=>u!==Z.uid&&S.spieler[u]);if(!ziele.length)return;const an=Z.vt.an;const max=(K.HAERTE[S.haerte]||{}).max||0;
   let summe=Object.values(an).reduce((a,b)=>a+b,0);let sicher=0;while(summe<anz&&sicher++<500){const u=pick(ziele);if(max&&(an[u]||0)>=max)continue;an[u]=(an[u]||0)+1;summe++}ton('mischen');Z.blattHTML='';blattZeichnen()},
  verteilen(){const an={};for(const [u,n] of Object.entries(Z.vt.an))if(n>0)an[u]=n;if(!Object.keys(an).length)return;ton('trink');vib(30);Z.vt={key:'',an:{}};eingeben({art:'verteilen',an});
   if(Z.blatt==='verteilen')blattZu();else{Z.blattHTML='';blattZeichnen()}},
+ /* Laden: Gratis-Teil verteilen, Rest kaufen */
+ ladenGo(){const S=Z.R&&Z.R.spiel;if(!S||S.phase!=='abrechnung')return;const st=ladenStand(S);if(!st.summe||st.preis>st.chipsJ)return;
+  let frei=st.gratis;const gratis={},kauf={};
+  for(const u of S.reihenfolge){const n=Z.vt.an[u]||0;if(!n)continue;const g=Math.min(n,frei);frei-=g;if(g)gratis[u]=g;if(n-g)kauf[u]=n-g}
+  if(Object.keys(gratis).length)eingeben({art:'verteilen',an:gratis});
+  if(Object.keys(kauf).length)eingeben({art:'kaufen',an:kauf});
+  ton(st.kauf?'muenzen':'trink');vib([30,40,30]);
+  Z.vt={key:Z.vt.key,an:{}};Z.blattHTML='';blattZeichnen()},
+ schildKaufen(){const S=Z.R&&Z.R.spiel;if(!S||S.phase!=='abrechnung')return;const st=ladenStand(S);if(st.schildPreis>st.chipsJ){toast('Nicht genug Chips.');return}
+  eingeben({art:'schild',anzahl:1});ton('chip');vib(15);Z.blattHTML='';blattZeichnen()},
  trinkOk(){Z.trinkListe=[];trinkZeichnen();vib(10)}
 };
 document.addEventListener('click',ev=>{
@@ -922,10 +1009,14 @@ document.addEventListener('click',ev=>{
 document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('[role=button][data-a]')){ev.preventDefault();ev.target.click()}
  /* Desktop: E = Spielen, Esc = Aufstehen */
  if(Z.view.name==='spiel'&&!ev.target.matches('input')){if((ev.key==='e'||ev.key==='E')&&Z.nahe&&!Z.platte)A.spielen();else if(ev.key==='Escape'&&Z.platte)platteZu()}});
+window.addEventListener('popstate',()=>{if(Z.platteZurueck){Z.platteZurueck=false;platteZu()}});
 document.addEventListener('submit',ev=>{if(ev.target.id==='codeForm'){ev.preventDefault();const v=$('#codeIn').value;ab18(()=>mitCode(v))}});
 
 /* ---------- 13. Start ---------- */
 async function boot(){
+ /* TV-Ansicht (?tv=CODE, Testmodus ?demo&tv): nur lesen, kein Spieler – alles in tv.js (CCTV) */
+ if(Q.has('tv')&&window.CCTV){CCTV.starten({demo:DEMO,schnell:SCHNELL,code:Q.get('tv'),pfad:PFAD,quoten:quoten(),botNamen:BOTS,ehrungen:EHRUNG,gruende:GRUND,
+  verbinden:DEMO?async()=>({fs:DemoDB.neu(),uid:'tv'}):()=>HubFirebase.start()});return}
  tonStellen();
  const c=LS.get(DEMO?'hub_demo_profile':'ka_profile',null);Z.me=c&&c.name?c:null;render();
  if(DEMO){Z.online=true;Z.fs=DemoDB.neu();Z.uid='ich';if(!Z.me)Z.me={name:'Du',avatar:DEFAULT_AV}}
@@ -939,7 +1030,13 @@ async function boot(){
  }
  await ladeStand();
  if(Z.online){
-  DB().collection(PFAD).where('players','array-contains',Z.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});Z.myGames=m;nachtragen(m);if(Z.view.name==='menu')render()},()=>{});
+  DB().collection(PFAD).where('players','array-contains',Z.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});Z.myGames=m;nachtragen(m);
+   /* Wiedereinstieg: Seite neu geladen, während eine Partie läuft → direkt wieder rein (nur einmal pro Laden,
+      nicht wenn man sie verlassen hat und nicht bei Partien, die seit 10 Min. still stehen). */
+   if(!Z.autoReinGeprueft){Z.autoReinGeprueft=true;
+    const lauf=Object.values(m).filter(r=>r.status==='laeuft'&&!(r.weg||[]).includes(Z.uid)&&Date.now()-(r.updatedAt||0)<600e3);
+    if(lauf.length===1&&!Z.R&&Z.view.name==='menu'&&!location.hash){oeffneRaum(lauf[0].id);return}}
+   if(Z.view.name==='menu')render()},()=>{});
   if(!DEMO)DB().collection(PFAD).where('invited','array-contains',Z.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});
    for(const r of Object.values(m))if(!Z.invites[r.id]&&r.status==='lobby'&&!r.players.includes(Z.uid)&&Date.now()-(r.createdAt||0)<3600e3){const h=r.info[r.host]||{};toast(`${h.name} lädt dich zu Casinoclash ein!`,{av:h.avatar,ms:7000})}
    Z.invites=m;if(Z.view.name==='menu')render()},()=>{});

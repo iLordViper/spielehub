@@ -31,7 +31,9 @@
      G.uebersicht(an)                              ganze Karte zeigen
      G.miniKarte(el|null)                          kleine Übersichtskarte in el (Stationssymbole, Figuren-Punkte)
      G.groesse()  G.stopp()
-     ZUSÄTZLICH: G.stationsLicht(id,'wild'|'aus'|'normal',ms)   G.fps()   G.kamera()   G.jetzt()
+     ZUSÄTZLICH: G.stationsLicht(id,'wild'|'aus'|'normal'|'jackpot'|'gewinn'|'freispiel',ms)
+                  (jackpot/gewinn/freispiel an einem Automaten, an dem jemand spielt (tun = id): Freispiel-Leuchten –
+                   alle Birnen blinken gold/pink, „★ FREISPIELE ★“-Banner über den 5 Walzen, Walzen drehen schneller)   G.fps()   G.kamera()   G.jetzt()
 
    AUFBAU (wo steckt was)
      Projektion   proj: X = x, Y = y·TILT − z·HZ  (Meter; z = Höhe). Kamera: cam.x/cam.y (projiziert), cam.s (px/m).
@@ -441,7 +443,11 @@ function neu(cv,opt){
   const ax=b/2,ay=yT+.02,arx=b*.44,ary=.62;
   for(let i=0;i<=12;i++){const a=Math.PI+i/12*Math.PI;birnen.push({x:ax+Math.cos(a)*(arx-.06),Y:ay+Math.sin(a)*(ary-.06)})}
   for(let i=0;i<5;i++){const yy=yT+.12+i*.12;birnen.push({x:.075,Y:yy});birnen.push({x:b-.075,Y:yy})}
-  const fw=(b-.36-.1)/3;for(let i=0;i<3;i++)fenster.push({x:.18+i*(fw+.05),Y:yT+.12,w:fw,h:.5});
+  /* 5 Walzen (5×3-Raster, 10 Gewinnlinien): Walzenbereich wx0…wx1, dazwischen schmale Goldstege.
+     Links/rechts bleibt je eine Leiste für die farbigen Linien-Marken. */
+  const WALZEN=5,steg=.02,wx0=.21,wx1=b-.21,fw=(wx1-wx0-steg*(WALZEN-1))/WALZEN;
+  for(let i=0;i<WALZEN;i++)fenster.push({x:wx0+i*(fw+steg),Y:yT+.12,w:fw,h:.5});
+  const LINIEN_FARBEN=['#ff2d4a','#ffd23f','#3dff9e','#3da5ff','#ff7ad9'];
   const sp=sprite(-.15,yBT-.7,b+.4,yF+.12-(yBT-.7),x=>{
    /* Deckel */
    x.fillStyle=farbe(A.koerper[2],-.25);rundRechteck(x,.04,yBT,b-.08,yT-yBT+.03,.06);x.fill();
@@ -452,18 +458,22 @@ function neu(cv,opt){
    g=x.createLinearGradient(0,0,b,0);g.addColorStop(0,'rgba(0,0,0,.5)');g.addColorStop(.1,'rgba(0,0,0,0)');g.addColorStop(.45,'rgba(255,255,255,.07)');g.addColorStop(.9,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.55)');
    x.fillStyle=g;rundRechteck(x,0,yT,b,yF-yT,.07);x.fill();
    x.strokeStyle=A.rand;x.lineWidth=.025;rundRechteck(x,.035,yT+.035,b-.07,yF-yT-.17,.05);x.stroke();
-   /* Bildschirm mit drei Walzen */
+   /* Bildschirm mit fünf Walzen */
    x.fillStyle='#08060c';rundRechteck(x,.13,yT+.07,b-.26,.6,.05);x.fill();x.strokeStyle=A.rand;x.lineWidth=.03;x.stroke();
-   for(let i=0;i<3;i++){const f=fenster[i];
+   for(let i=0;i<fenster.length;i++){const f=fenster[i];
     g=x.createLinearGradient(0,f.Y,0,f.Y+f.h);g.addColorStop(0,farbe(A.bildschirm,-.55));g.addColorStop(.5,A.bildschirm);g.addColorStop(1,farbe(A.bildschirm,-.55));
     x.fillStyle=g;x.fillRect(f.x,f.Y,f.w,f.h);
     x.save();x.beginPath();x.rect(f.x,f.Y,f.w,f.h);x.clip();
-    const sy=[f.Y+.07,f.Y+.25,f.Y+.43],sym=A.symbole;
-    for(let r=0;r<3;r++){x.globalAlpha=r===1?1:.45;weltText(x,sym[(i*2+r*3+1)%sym.length],f.x+f.w/2,sy[r],r===1?.19:.15,EMOJI)}
+    const sy=[f.Y+.085,f.Y+.25,f.Y+.415],sym=A.symbole;
+    for(let r=0;r<3;r++){x.globalAlpha=r===1?1:.7;weltText(x,sym[(i*2+r*3+1)%sym.length],f.x+f.w/2,sy[r],Math.min(.15,f.w*.72),EMOJI)}
     x.globalAlpha=1;x.restore()}
-   x.strokeStyle='#ff2d4a';x.lineWidth=.014;x.beginPath();x.moveTo(.15,yT+.37);x.lineTo(b-.15,yT+.37);x.stroke();
-   x.fillStyle='#ff2d4a';for(const sx of [.15,b-.15]){x.beginPath();x.moveTo(sx,yT+.33);x.lineTo(sx+(sx<1?.05:-.05),yT+.37);x.lineTo(sx,yT+.41);x.closePath();x.fill()}
-   x.fillStyle='rgba(255,255,255,.13)';x.beginPath();x.moveTo(.2,yT+.1);x.lineTo(.62,yT+.1);x.lineTo(.36,yT+.64);x.lineTo(.18,yT+.64);x.closePath();x.fill();
+   /* Goldstege zwischen den Walzen */
+   x.fillStyle=farbe(A.rand,-.1);for(let i=1;i<fenster.length;i++){const f=fenster[i];x.fillRect(f.x-steg,f.Y-.01,steg,f.h+.02)}
+   /* Linien-Marken links/rechts (10 Linien: je 5 Marken in Linienfarben) + Mittellinie */
+   for(let k=0;k<5;k++){const yy=yT+.15+k*.1;x.fillStyle=LINIEN_FARBEN[k];
+    for(const [sx,dx] of [[.145,1],[b-.145,-1]]){x.beginPath();x.moveTo(sx,yy-.035);x.lineTo(sx+dx*.05,yy);x.lineTo(sx,yy+.035);x.closePath();x.fill()}}
+   x.strokeStyle='rgba(255,45,74,.75)';x.lineWidth=.012;x.beginPath();x.moveTo(wx0,yT+.37);x.lineTo(wx1,yT+.37);x.stroke();
+   x.fillStyle='rgba(255,255,255,.12)';x.beginPath();x.moveTo(.2,yT+.1);x.lineTo(.56,yT+.1);x.lineTo(.34,yT+.64);x.lineTo(.18,yT+.64);x.closePath();x.fill();
    /* Tastenpult */
    g=x.createLinearGradient(0,yT+.69,0,yT+.88);g.addColorStop(0,farbe(A.rand,-.15));g.addColorStop(1,farbe(A.rand,-.6));x.fillStyle=g;rundRechteck(x,.08,yT+.69,b-.16,.19,.04);x.fill();
    x.fillStyle='#1a0505';x.fillRect(.18,yT+.73,.32,.11);weltText(x,'888',.34,yT+.79,.08,'monospace',{farbe:'#ff4040'});
@@ -496,11 +506,22 @@ function neu(cv,opt){
    weltText(x,A.name,ax,ay-.1,Math.min(.12,(b-.3)/A.name.length*1.75),SCHRIFT,{farbe:'#fff',glut:A.licht,blur:.08,doppelt:true});
    for(const bn of birnen){x.fillStyle='rgba(255,240,200,.32)';x.beginPath();x.arc(bn.x,bn.Y,.028,0,7);x.fill()}
   });
-  /* Walzenstreifen (für das Drehen): Symbole untereinander, verwischt */
-  const sh=A.symbole.length*.18;const streifen=sprite(0,0,fw,sh*2,x=>{
-   const g=x.createLinearGradient(0,0,fw,0);g.addColorStop(0,farbe(A.bildschirm,-.35));g.addColorStop(.5,A.bildschirm);g.addColorStop(1,farbe(A.bildschirm,-.35));x.fillStyle=g;x.fillRect(0,0,fw,sh*2);
-   for(let r=0;r<A.symbole.length*2;r++){const y=r*.18+.09;for(let k=-2;k<=2;k++){x.globalAlpha=k===0?.55:.18;weltText(x,A.symbole[r%A.symbole.length],fw/2,y+k*.035,.17,EMOJI)}}x.globalAlpha=1});
-  return automatCache[k]={sp,birnen,fenster,streifen,sh,A,yT,yF};
+  /* Walzenstreifen (für das Drehen): ALLE 5 Walzen nebeneinander in EINEM Sprite, jede Walze mit
+     eigener Symbolfolge und versetzt – so kostet das Drehen nur 1 drawImage (+1 Clip) pro Automat.
+     Der Streifen ist doppelt so hoch wie ein Umlauf (sh), damit er nahtlos durchläuft. */
+  const sh=A.symbole.length*.18,sw=wx1-wx0;const streifen=sprite(0,0,sw,sh*2,x=>{
+   for(let i=0;i<WALZEN;i++){const f=fenster[i],fx=f.x-wx0;
+    const g=x.createLinearGradient(fx,0,fx+fw,0);g.addColorStop(0,farbe(A.bildschirm,-.35));g.addColorStop(.5,A.bildschirm);g.addColorStop(1,farbe(A.bildschirm,-.35));x.fillStyle=g;x.fillRect(fx,0,fw,sh*2);
+    const vers=i*.071;
+    for(let r=-1;r<A.symbole.length*2+1;r++){const y=r*.18+.09+vers;const sym=A.symbole[((r+i*2)%A.symbole.length+A.symbole.length)%A.symbole.length];
+     for(let q=-2;q<=2;q++){x.globalAlpha=q===0?.55:.18;weltText(x,sym,fx+fw/2,y+q*.035,Math.min(.15,fw*.72),EMOJI)}}
+    x.globalAlpha=1;if(i)x.fillStyle=farbe(A.rand,-.1),x.fillRect(fx-steg,0,steg,sh*2)}});
+  /* Freispiel-Banner (einmal gebaut): liegt bei Freispiel-Licht blinkend über dem Walzenfenster */
+  const fsw=b-.26;const freispiel=sprite(0,0,fsw,.6,x=>{
+   const g=x.createLinearGradient(0,0,0,.6);g.addColorStop(0,'rgba(255,210,63,.0)');g.addColorStop(.35,'rgba(255,210,63,.55)');g.addColorStop(.65,'rgba(255,210,63,.55)');g.addColorStop(1,'rgba(255,210,63,0)');
+   x.fillStyle=g;x.fillRect(0,0,fsw,.6);
+   weltText(x,'★ FREISPIELE ★',fsw/2,.3,Math.min(.15,fsw/14*1.6),SCHRIFT,{farbe:'#fff',glut:NEON.pink,blur:.08,doppelt:true})});
+  return automatCache[k]={sp,birnen,fenster,streifen,sh,wx0,A,yT,yF,freispiel};
  }
  /* --- Kugelfall-Wand --- */
  function baueKugelfall(b,d){
@@ -758,20 +779,24 @@ function neu(cv,opt){
   const A=o.A,ax=o.ax,aY=o.aY,la=lichtArt(o.ids,t);
   const schluss=rLicht==='schluss',pause=rLicht==='pause';
   /* Walzen drehen, wenn jemand spielt */
-  if(benutzt(o.st.id)){for(let i=0;i<3;i++){const f=A.fenster[i];const v=(t*(3.2+i*.7)+i*.31+o.ph)%1;
-   c.save();c.beginPath();c.rect(ax+f.x,aY+f.Y,f.w,f.h);c.clip();c.drawImage(A.streifen.c,ax+f.x,aY+f.Y-v*A.sh,f.w,A.sh*2);c.restore()}}
-  /* Bildschirm-Schimmer */
-  const fl=la==='wild'?(Math.sin(t*30)>0?.55:.15):la==='aus'?0:.06+.04*Math.sin(t*2+o.ph);
-  if(fl>0){c.globalCompositeOperation='lighter';c.globalAlpha=fl;c.fillStyle=la==='wild'?A.licht:'#ffffff';c.fillRect(ax+.13,aY+A.yT+.07,o.st.b-.26,.6);c.globalAlpha=1;c.globalCompositeOperation='source-over'}
+  const spielt=benutzt(o.st.id);
+  /* Freispiel-Leuchten: stationsLicht(id,'jackpot'|'gewinn'|'freispiel') während dort jemand spielt */
+  const frei=spielt&&(la==='jackpot'||la==='gewinn'||la==='freispiel');
+  if(spielt){const f0=A.fenster[0];const v=(t*(frei?5.5:3.6)+o.ph)%1;
+   c.save();c.beginPath();c.rect(ax+A.wx0,aY+f0.Y,A.streifen.b,f0.h);c.clip();c.drawImage(A.streifen.c,ax+A.wx0,aY+f0.Y-v*A.sh,A.streifen.b,A.sh*2);c.restore()}
+  /* Bildschirm-Schimmer (bei Freispiel stattdessen das blinkende Banner – gleiche Zahl Aufrufe) */
+  if(frei){c.globalAlpha=reduziert?.9:(Math.floor(t*6)%2?1:.45);c.drawImage(A.freispiel.c,ax+.13,aY+A.yT+.07,o.st.b-.26,.6);c.globalAlpha=1}
+  else{const fl=la==='wild'?(Math.sin(t*30)>0?.55:.15):la==='aus'?0:.06+.04*Math.sin(t*2+o.ph);
+  if(fl>0){c.globalCompositeOperation='lighter';c.globalAlpha=fl;c.fillStyle=la==='wild'?A.licht:'#ffffff';c.fillRect(ax+.13,aY+A.yT+.07,o.st.b-.26,.6);c.globalAlpha=1;c.globalCompositeOperation='source-over'}}
   if(la==='aus'){c.globalAlpha=.55;c.fillStyle='#000';c.fillRect(ax+.13,aY+A.yT+.07,o.st.b-.26,.6);c.globalAlpha=1;return}
   if(pause)return;
   /* Lauflichter */
-  const g=punkt(la==='wild'?(Math.floor(t*10)%2?'#ffffff':A.licht):schluss?(Math.floor(t*4)%2?NEON.rot:NEON.gold):A.licht);
-  const n=A.birnen.length;const schritt=reduziert?0:Math.floor(t*(la==='wild'?14:schluss?11:6));
+  const g=punkt(frei?(Math.floor(t*8)%2?NEON.gold:NEON.pink):la==='wild'?(Math.floor(t*10)%2?'#ffffff':A.licht):schluss?(Math.floor(t*4)%2?NEON.rot:NEON.gold):A.licht);
+  const n=A.birnen.length;const schritt=reduziert?0:Math.floor(t*(frei?16:la==='wild'?14:schluss?11:6));
   c.globalCompositeOperation='lighter';
   for(let i=0;i<n;i++){let an;
-   if(la==='wild')an=(i+schritt)%2===0;else if(reduziert)an=i%3===0;else an=((i+schritt)%4===0)||(schluss&&(i+schritt)%4===2);
-   if(!an)continue;const b=A.birnen[i];const s=la==='wild'?.2:.15;c.drawImage(g,ax+b.x-s/2,aY+b.Y-s/2,s,s)}
+   if(frei)an=reduziert||(i+schritt)%3!==0;else if(la==='wild')an=(i+schritt)%2===0;else if(reduziert)an=i%3===0;else an=((i+schritt)%4===0)||(schluss&&(i+schritt)%4===2);
+   if(!an)continue;const b=A.birnen[i];const s=frei?.24:la==='wild'?.2:.15;c.drawImage(g,ax+b.x-s/2,aY+b.Y-s/2,s,s)}
   c.globalCompositeOperation='source-over';
  }
  function dynKugelfall(c,t,o){

@@ -62,7 +62,8 @@ const ZEIT={
  leiterFrist:16000,     // so lange ohne Lebenszeichen → jemand anderes übernimmt
  botPause:[2200,5200],  // Bot: Abstand zwischen zwei Spielzügen
  botZuege:[3,7],        // Bot: so viele Züge an einer Station, dann weiter
- botVerteilen:0.35      // Bot: Wahrscheinlichkeit je Schreib-Takt, Guthaben zu verteilen
+ botVerteilen:0.35,     // Bot: Wahrscheinlichkeit je Schreib-Takt, Guthaben zu verteilen
+ botLaden:0.3           // Bot: Wahrscheinlichkeit je Schreib-Takt, im Laden einzukaufen (Shop-Phase)
 };
 const MUENZEN={sieg:5,sonst:1};
 const CODE_ZEICHEN='ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -167,7 +168,7 @@ function takt(R,akt,jetzt,opt){
   for(const x of offen){
    verarbeitet[uid]=x.n;geaendert=true;
    const e=x.e&&typeof x.e==='object'?x.e:null;
-   if(e&&(e.art==='verteilen'||(e.art==='zug'&&e.extra&&Object.keys(e.extra).some(k=>e.extra[k]===true))))eilig=true;
+   if(e&&(e.art==='verteilen'||e.art==='kaufen'||e.art==='schild'||(e.art==='zug'&&e.extra&&Object.keys(e.extra).some(k=>e.extra[k]===true))))eilig=true;
    const f=e?anwenden(uid,e):'Ungültige Eingabe';
    if(f)fehler[uid]={n:x.n,text:String(f)};
   }
@@ -197,6 +198,7 @@ function takt(R,akt,jetzt,opt){
  if(dran)for(const uid of bots){
   const b=mem.bots[uid];
   if(b.rng()<ZEIT.botVerteilen){const e=L.botGuthaben(S,uid);if(e&&!anwenden(uid,e))geaendert=true}
+  if(S.phase==='abrechnung'&&b.rng()<ZEIT.botLaden){const e=L.botShop(S,uid);if(e&&!anwenden(uid,e))geaendert=true}   // Shop-Phase
   const f=fig[uid]||{};const tun=!b.weg.length&&b.station?b.station:'';
   if(f.x!==rund(b.x)||f.y!==rund(b.y)||f.tun!==tun||f.vx!==rund(b.vx)||f.vy!==rund(b.vy)){
    fig[uid]={x:rund(b.x),y:rund(b.y),vx:rund(b.vx),vy:rund(b.vy),t:jetzt,tun};figNeu=true;
@@ -257,8 +259,11 @@ async function uebernehmen(fs,ref,uid,jetzt){
 
 /* ---------- Hub: Spielstand verbuchen ----------
    spielstand/casinoclash/spieler/{uid}: punkte, muenzen, siege, spiele, jackpots,
-   besterGewinn, rundenSiege, schluckeVerteilt, gezaehlt (letzte 50 Partie-ids). */
-const neuStand=()=>({punkte:0,muenzen:0,siege:0,spiele:0,jackpots:0,besterGewinn:0,rundenSiege:0,schluckeVerteilt:0,gezaehlt:[]});
+   besterGewinn, rundenSiege, schluckeVerteilt, gezaehlt (letzte 50 Partie-ids),
+   rekordChips (bester Endstand), comebacks (Siege nach Pleite), abgewehrt (Schlucke per 🛡️ abgewehrt).
+   So fügst du einen Wert hinzu: hier in neuStand und in verbuchen eintragen, Erfolg in shared/erfolge.js. */
+const neuStand=()=>({punkte:0,muenzen:0,siege:0,spiele:0,jackpots:0,besterGewinn:0,rundenSiege:0,schluckeVerteilt:0,
+ rekordChips:0,comebacks:0,abgewehrt:0,gezaehlt:[]});
 /* Hub-Punkte: 30 Grundwert, Sieg +50, je Rundensieg +5 (max 20), je Jackpot +10 (max 20). Höchstens 120. */
 function punkteFuer(o){return Math.min(120,30+(o.sieg?50:0)+Math.min(20,5*(o.rundenSiege||0))+Math.min(20,10*(o.jackpots||0)))}
 function verbuchen(stand0,R,uid){
@@ -271,6 +276,9 @@ function verbuchen(stand0,R,uid){
  st.spiele++;st.punkte+=pts;st.muenzen+=coins;if(sieg)st.siege++;
  st.jackpots+=s.jackpots||0;st.rundenSiege+=s.rundenSiege||0;st.schluckeVerteilt+=p.verteilt||0;
  st.besterGewinn=Math.max(st.besterGewinn||0,s.besterZug||0);
+ st.rekordChips=Math.max(st.rekordChips||0,CCL().vermoegen(p));
+ if(sieg&&(p.pleiten||0)>0)st.comebacks=(st.comebacks||0)+1;
+ st.abgewehrt=(st.abgewehrt||0)+(s.abgewehrt||0);
  st.gezaehlt=st.gezaehlt.concat([R.id]).slice(-50);
  return{stand:st,erg:{pts,coins,sieg,platz,vermoegen:CCL().vermoegen(p)}};
 }

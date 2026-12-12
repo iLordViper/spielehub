@@ -10,6 +10,9 @@
                                        stift → Reihe (höher = weiter unten, Tonhöhe steigt)
                                        fach  → wie gut das Fach ist (0 = 0,2×, 1 = Höchstfach)
                                        chip  → Stapelhöhe (etwas heller)
+                                       walze → Länge (1 = 2,2 s, Turbo kürzer)
+                                       streu → wie viele Streu-Symbole schon liegen
+                                       linie → welche Gewinnlinie (Tonhöhe)
      CCToene.musik(an, {schnell})    leise Lounge-Musik an/aus; schnell:true = Variante für
                                        die letzten 30 s (mehr Tempo, mehr Becken). Wechsel zum
                                        nächsten Takt.
@@ -45,12 +48,13 @@
 'use strict';
 
 const NAMEN=['klick','chip','walze','walzeStopp','gewinnKlein','gewinnGross','jackpot','verloren','karte','mischen',
-  'kugelRoll','kugelFaellt','stift','fach','muenzen','trink','pleite','rundeStart','rundeEnde','tick'];
+  'kugelRoll','kugelFaellt','stift','fach','muenzen','trink','pleite','rundeStart','rundeEnde','tick',
+  'freispiele','streu','ausbreiten','linie'];
 
 const PEGEL={master:.8,sfx:.9,musik:.42,hall:.16,hallMusik:.22};
 const TEMPO={normal:92,schnell:122};
 /* Sperrzeiten (ms): derselbe Ton höchstens so oft – verhindert Lärm bei vielen Kugeln. */
-const MINDESTABSTAND={stift:28,chip:35,klick:30,karte:40,fach:60,walzeStopp:40,tick:80,muenzen:180};
+const MINDESTABSTAND={stift:28,chip:35,klick:30,karte:40,fach:60,walzeStopp:40,tick:80,muenzen:180,linie:90,streu:60};
 
 const imBrowser=typeof window!=='undefined'&&typeof document!=='undefined';
 let AC=null,master=null,sfx=null,musikBus=null,hall=null,rauschPuffer=null;
@@ -152,12 +156,13 @@ const KLAENGE={
     klack(t,.42,3300*h);ton(2350*h,t,.05,.07,{typ:'sine'});
     klack(t+.045,.2,3700*h);klack(t+.072,.09,4100*h)},
 
-  walze:(t)=>{
-    /* Motor-Brummen + Rattern der Walzen (≈ 22 Klicks/s), am Ende leiser */
-    ton(55,t,2.3,.05,{typ:'sawtooth',attack:.15,halten:1.8,filter:{typ:'lowpass',f:220,q:.8}});
-    let z=t;const ende=t+2.2;let i=0;
-    while(z<ende){const x=(z-t)/2.2;klack(z,.075*(1-x*.6),1700+((i*37)%9)*110);z+=.042+((i*13)%5)*.003;i++}
-    rausch(t,2.2,.03,{f:900,q:.6,typ:'bandpass',attack:.2,halten:1.6})},
+  walze:(t,w)=>{
+    /* Motor-Brummen + Rattern der Walzen (≈ 22 Klicks/s), am Ende leiser. w = Länge (1 = 2,2 s) */
+    const L=2.2*Math.max(.25,Math.min(1.6,w==null?1:w));
+    ton(55,t,L+.1,.05,{typ:'sawtooth',attack:.1,halten:L*.8,filter:{typ:'lowpass',f:220,q:.8}});
+    let z=t;const ende=t+L;let i=0;
+    while(z<ende){const x=(z-t)/L;klack(z,.075*(1-x*.6),1700+((i*37)%9)*110);z+=.042+((i*13)%5)*.003;i++}
+    rausch(t,L,.03,{f:900,q:.6,typ:'bandpass',attack:.15,halten:L*.72})},
 
   walzeStopp:(t)=>{ton(150,t,.16,.32,{bis:58,bisZeit:.12});klack(t,.32,1300);ton(880,t+.005,.12,.03,{typ:'triangle'})},
 
@@ -234,7 +239,25 @@ const KLAENGE={
   rundeEnde:(t)=>{for(let i=0;i<3;i++)glocke(1318,t+i*.28,.1,1.1);
     [262,330,392].forEach(f=>ton(f,t+.84,1.4,.035,{typ:'triangle',attack:.05,halten:.4}))},
 
-  tick:(t)=>{ton(1700,t,.03,.04,{typ:'triangle'});rausch(t,.02,.05,{f:5000,q:3})}
+  tick:(t)=>{ton(1700,t,.03,.04,{typ:'triangle'});rausch(t,.02,.05,{f:5000,q:3})},
+
+  freispiele:(t)=>{
+    /* aufsteigendes Glocken-Arpeggio + Glitzer + weicher Akkord */
+    [523,659,784,1046,1318,1568,2093].forEach((f,i)=>glocke(f,t+i*.07,.07,1.3));
+    for(let i=0;i<16;i++)metall(3200+((i*571)%2400),t+.35+i*.045,.03*(1-i/20));
+    [523,659,784].forEach(f=>ton(f,t+.45,1.6,.03,{typ:'sawtooth',attack:.1,halten:.6,filter:{typ:'lowpass',f:1600,bis:600,q:.6}}))},
+
+  streu:(t,w)=>{const x=w==null?.3:Math.max(0,Math.min(1,w));const f=880*Math.pow(2,x*1.2);
+    glocke(f,t,.09,1.1);glocke(f*1.5,t+.06,.05,.9);rausch(t,.25,.04,{f:6000,q:.8,typ:'highpass'})},
+
+  ausbreiten:(t)=>{
+    /* Schimmer, der nach oben wischt */
+    rausch(t,.7,.09,{f:900,bis:7000,q:1.4,attack:.05});
+    for(let i=0;i<8;i++)glocke(1046*Math.pow(2,i/6),t+i*.06,.045,.7);
+    ton(196,t,.8,.05,{typ:'triangle',bis:392,attack:.05})},
+
+  linie:(t,w)=>{const x=w==null?.5:Math.max(0,Math.min(1,w));const f=1046*Math.pow(2,x*.75);
+    glocke(f,t,.05,.6);ton(f*2,t+.03,.08,.012,{typ:'sine'})}
 };
 
 function spielen(name,wert){
