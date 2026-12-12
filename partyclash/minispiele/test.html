@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="de">
+<head>
+<!-- ==========================================================================
+     PARTYCLASH · MINISPIEL-TESTSEITE (partyclash/minispiele/test.html)
+     --------------------------------------------------------------------------
+     Zum Ausprobieren der Minispiele einzeln, ohne Brett und ohne Datenbank.
+       test.html                          Liste aller Minispiele
+       test.html?spiel=<id>&seed=<zahl>   startet eines in einem Handy-Rahmen
+     Weitere Schalter in der Adresse:
+       &b=360|390|430   Rahmenbreite (Standard 390; auf dem Handy immer ganze Breite)
+       &cd=0            ohne eigenen 3-2-1-Countdown (opt.ohneCountdown)
+     Nach dem Spiel: Wert, format(wert), Anzahl fertig-Aufrufe (muss 1 sein),
+     Vergleich mit Bots (Stärke 0 / 0,5 / 1), „Nochmal“ (gleicher Seed),
+     „Neuer Seed“. „⏹“ oben ruft stopp() mitten im Spiel auf – danach darf
+     KEIN fertig mehr kommen (steht im Protokoll).
+     Töne: kleine eingebaute Synth-Funktion (WebAudio), keine Dateien.
+     Neue Minispiel-Datei? Unten bei den <script>-Tags eintragen (der Node-Test
+     prüft das) und für neue Tonnamen in synth() einen Klang ergänzen.
+     ========================================================================== -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Partyclash · Minispiele testen</title>
+<meta name="theme-color" content="#1D1356">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%89%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800;900&display=swap">
+<link rel="stylesheet" href="../../shared/theme.css">
+<style>
+/* Nur für die Testseite. Die Minispiele bringen ihr eigenes CSS mit (Präfix .pcm). */
+#seite{height:100%}
+body{background:radial-gradient(120% 55% at 50% -10%,#5A2A9A 0%,rgba(90,42,154,0) 62%),radial-gradient(80% 40% at 100% 100%,rgba(0,214,201,.18),rgba(0,214,201,0) 70%),#140C34}
+.tk{position:fixed;left:0;right:0;top:0;height:46px;z-index:30;display:flex;align-items:center;gap:8px;padding:0 max(10px,env(safe-area-inset-left,0px));background:rgba(10,6,30,.85);border-bottom:1px solid rgba(255,255,255,.1);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.tk a,.tk button{flex:none;height:34px;min-width:34px;padding:0 10px;border-radius:10px;background:rgba(255,255,255,.1);display:grid;place-items:center;color:var(--ink);text-decoration:none;font-weight:900;font-size:14px}
+.tk .mitte{flex:1;min-width:0;line-height:1.1}
+.tk .mitte b{display:block;font-family:var(--font-display);font-weight:400;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk .mitte small{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.buehne{position:fixed;left:0;right:0;top:46px;bottom:0;display:flex;align-items:flex-start;justify-content:center;padding:8px 0}
+.rahmen{position:relative;width:390px;max-width:100%;height:100%;max-height:844px;border-radius:26px;overflow:hidden;box-shadow:0 0 0 8px #0A0718,0 0 0 10px rgba(255,255,255,.12),0 20px 60px rgba(0,0,0,.6)}
+@media (max-width:480px){.buehne{padding:0}.rahmen{width:100%!important;max-height:none;border-radius:0;box-shadow:none}}
+.spielflaeche{position:absolute;inset:0}
+.karte{position:absolute;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;
+  background:radial-gradient(80% 50% at 50% 35%,rgba(255,79,160,.35),rgba(255,79,160,0) 70%),rgba(20,12,52,.94);animation:fade .2s}
+.karte .gross{font-size:84px;line-height:1;animation:pop .6s cubic-bezier(.2,1.6,.4,1)}
+.karte h1{font-family:var(--font-display);font-weight:400;font-size:38px;margin:0;color:var(--gold);text-shadow:0 4px 0 #6E4600}
+.karte .regel{font-size:18px;font-weight:900;line-height:1.3;max-width:30ch}
+.karte p{margin:0;color:var(--muted);line-height:1.45;font-size:15px;max-width:34ch}
+.karte .chips{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+.karte .btn{min-width:200px}
+.karte .wert{font-family:var(--font-display);font-size:46px;color:var(--gold);text-shadow:0 4px 0 #6E4600;line-height:1}
+.karte table{border-collapse:collapse;font-size:14px;margin-top:4px}
+.karte td{padding:3px 10px;border-bottom:1px solid rgba(255,255,255,.08);text-align:left}
+.karte td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.karte tr.ich td{color:var(--gold)}
+.karte .acts{display:grid;gap:10px;width:min(100%,280px);margin-top:6px}
+.prot{position:fixed;left:8px;bottom:8px;z-index:30;max-width:min(46vw,320px);font-size:11px;line-height:1.35;color:var(--muted);background:rgba(10,6,30,.8);border-radius:10px;padding:6px 8px;pointer-events:none;white-space:pre-wrap}
+@media (max-width:900px){.prot{display:none}}
+/* Liste */
+.liste{max-width:560px;margin:0 auto;padding:60px 16px 40px;height:100%;overflow-y:auto}
+.liste h1{font-family:var(--font-display);font-weight:400;font-size:34px;color:var(--gold);text-shadow:0 4px 0 #6E4600;margin:10px 0 4px;text-align:center}
+.einst{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;margin:12px 0 16px}
+.einst .inp{width:150px;min-height:44px;padding:8px 12px}
+.sp{display:flex;gap:12px;align-items:center;background:var(--surface);border:2px solid var(--line);border-radius:20px;padding:12px;margin-bottom:10px;text-decoration:none;color:var(--ink)}
+.sp:active{transform:scale(.98)}
+.sp .e{font-size:42px;flex:none;width:56px;text-align:center}
+.sp .m{flex:1;min-width:0}
+.sp b{font-family:var(--font-display);font-weight:400;font-size:21px}
+.sp .r{font-size:13.5px;color:var(--muted);margin-top:2px;line-height:1.35}
+.sp .c{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.sp .c span,.karte .chips span{font-size:11.5px;font-weight:900;padding:3px 8px;border-radius:99px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14)}
+.sp .bot{font-size:11.5px;color:var(--muted);margin-top:5px;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div id="seite"></div>
+<div class="prot" id="prot" hidden></div>
+
+<!-- Reihenfolge wichtig: zuerst das Register, dann die Minispiele. -->
+<script src="register.js"></script>
+<script src="zapfmeister.js"></script>
+<script src="ampelstart.js"></script>
+<script src="bierdeckelturm.js"></script>
+<script src="huetchenspiel.js"></script>
+<script src="farbchaos.js"></script>
+<script src="mutprobe.js"></script>
+<script src="kronkorken.js"></script>
+<script src="kopfrechnen.js"></script>
+<script src="memoryblitz.js"></script>
+<script src="kreis.js"></script>
+<script src="dartpfeil.js"></script>
+<script src="revolverduell.js"></script>
+<script src="tauziehen.js"></script>
+<script src="stoppuhr.js"></script>
+<script src="zahlensuche.js"></script>
+<script src="bierpong.js"></script>
+<script src="fliegenklatsche.js"></script>
+<script src="fingerlabyrinth.js"></script>
+<script src="schnellquiz.js"></script>
+<script src="paare.js"></script>
+<script src="glaeserzaehlen.js"></script>
+<script src="rhythmus.js"></script>
+<script src="nuechterntest.js"></script>
+<script src="tresor.js"></script>
+<script src="schattenraetsel.js"></script>
+<script src="buchstabensalat.js"></script>
+<script src="tablett.js"></script>
+<script>
+'use strict';
+const PCM=window.PCMinispiele;
+const Q=new URLSearchParams(location.search);
+const $=(t,k,p,x)=>{const e=document.createElement(t);if(k)e.className=k;if(x!==undefined)e.textContent=x;if(p)p.appendChild(e);return e};
+const neuerSeed=()=>Math.floor(Math.random()*1e9);
+const url=(o)=>{const q=new URLSearchParams(location.search);for(const k in o){if(o[k]===null)q.delete(k);else q.set(k,o[k])}return '?'+q.toString()};
+const seite=document.getElementById('seite');
+const prot=document.getElementById('prot');
+const zeilen=[];
+const protokoll=t=>{const z=new Date().toLocaleTimeString('de-DE')+' '+t;zeilen.push(z);if(zeilen.length>14)zeilen.shift();prot.textContent=zeilen.join('\n');prot.hidden=false;console.log('[test] '+t)};
+
+/* ---------- Töne: kleine Synth-Funktion (WebAudio, nichts zum Laden) ---------- */
+let tonAn=localStorage.getItem('pc_test_ton')!=='0';
+let AC=null;
+function synth(name){
+  if(!tonAn)return;
+  try{
+    AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();
+    const t0=AC.currentTime;
+    const ton1=(f,d,typ='sine',laut=.2,start=0,bis)=>{const o=AC.createOscillator(),g=AC.createGain();o.type=typ;o.frequency.setValueAtTime(f,t0+start);if(bis)o.frequency.exponentialRampToValueAtTime(bis,t0+start+d);
+      g.gain.setValueAtTime(.0001,t0+start);g.gain.exponentialRampToValueAtTime(laut,t0+start+.01);g.gain.exponentialRampToValueAtTime(.0001,t0+start+d);o.connect(g).connect(AC.destination);o.start(t0+start);o.stop(t0+start+d+.05)};
+    const rausch=(d,freq,laut,q=1,start=0,typ='bandpass',bis)=>{const n=Math.round(AC.sampleRate*d);const b=AC.createBuffer(1,n,AC.sampleRate);const x=b.getChannelData(0);for(let i=0;i<n;i++)x[i]=(Math.random()*2-1)*Math.pow(1-i/n,2);
+      const s=AC.createBufferSource();s.buffer=b;const f=AC.createBiquadFilter();f.type=typ;f.frequency.setValueAtTime(freq,t0+start);if(bis)f.frequency.exponentialRampToValueAtTime(bis,t0+start+d);f.Q.value=q;const g=AC.createGain();g.gain.value=laut;s.connect(f).connect(g).connect(AC.destination);s.start(t0+start)};
+    const T={
+      countdown:()=>ton1(660,.12,'square',.08),
+      los:()=>{ton1(880,.25,'square',.08);ton1(1320,.3,'triangle',.1,.02)},
+      tipp:()=>ton1(1100,.035,'triangle',.07),
+      tick:()=>{ton1(1700,.03,'square',.05);rausch(.03,5000,.08,3)},
+      gut:()=>[523,784].forEach((f,i)=>ton1(f,.13,'triangle',.15,i*.07)),
+      super:()=>[523,659,784,1046].forEach((f,i)=>ton1(f,.15,'triangle',.14,i*.05)),
+      schlecht:()=>ton1(220,.25,'sawtooth',.08,0,110),
+      knall:()=>{rausch(.9,900,.9,.4,0,'lowpass',80);ton1(120,.6,'sine',.5,0,30)},
+      platsch:()=>{rausch(.35,700,.4,.8,0,'bandpass',250);ton1(300,.2,'sine',.12,0,90)},
+      gluck:()=>ton1(260+Math.random()*120,.07,'sine',.08,0,520),
+      wusch:()=>rausch(.16,600,.25,1.2,0,'bandpass',2600),
+      zisch:()=>rausch(.4,6000,.12,.8,0,'highpass'),
+      ende:()=>[659,784,1046].forEach((f,i)=>ton1(f,.2,'triangle',.13,i*.09))
+    };
+    if(T[name])T[name]();else ton1(440,.1,'sine',.1);
+  }catch(e){}
+}
+function ton(name){synth(name);protokoll('ton '+name)}
+function vibrieren(ms){try{navigator.vibrate&&navigator.vibrate(ms)}catch(e){}}
+
+/* ---------- Kopfleiste ---------- */
+function kopf(titel,unter,mitSteuerung){
+  const k=$('div','tk',seite);
+  const z=$('a','',k,'←');z.href='?';z.title='Zur Liste';
+  const m=$('div','mitte',k);$('b','',m,titel);$('small','',m,unter||'');
+  const tb=$('button','',k,tonAn?'🔊':'🔇');tb.title='Ton an/aus';
+  tb.onclick=()=>{tonAn=!tonAn;localStorage.setItem('pc_test_ton',tonAn?'1':'0');tb.textContent=tonAn?'🔊':'🔇'};
+  let st=null;if(mitSteuerung){st=$('button','',k,'⏹');st.title='stopp() aufrufen'}
+  return {stopKnopf:st};
+}
+
+/* ---------- Liste ---------- */
+function liste(){
+  kopf('🎉 Partyclash · Minispiele',PCM.liste().length+' Minispiele · Testseite',false);
+  const l=$('div','liste',seite);
+  $('h1','',l,'Minispiele testen');
+  const e=$('div','einst',l);
+  $('span','muted',e,'Seed');
+  const inp=$('input','inp',e);inp.inputMode='numeric';inp.value=Q.get('seed')||String(neuerSeed());
+  const bw=Q.get('b')||'390';
+  const seg=$('div','seg',e);
+  ['360','390','430'].forEach(b=>{const x=$('button',b===bw?'on':'',seg,b+' px');x.onclick=()=>location.search=url({b,seed:inp.value})});
+  const box=$('div','',l);
+  const zeichne=()=>{
+    box.textContent='';
+    const sd=inp.value.trim()===''?1:(isNaN(+inp.value)?inp.value:+inp.value);
+    for(const d of PCM.liste()){
+      const a=$('a','sp',box);a.href=url({spiel:d.id,seed:sd,b:bw});
+      $('div','e',a,d.emoji);
+      const m=$('div','m',a);$('b','',m,d.name);$('div','r',m,d.regel);
+      const c=$('div','c',m);[d.dauer+' s',(d.besser==='hoch'?'↑ hoch besser':'↓ niedrig besser')].concat(d.arten).forEach(t=>$('span','',c,t));
+      $('div','bot',m,'Bots bei diesem Seed: '+[0,0.5,1].map(k=>'Stärke '+k+': '+d.format(d.bot(sd,k))).join(' · '));
+    }
+  };
+  inp.oninput=zeichne;zeichne();
+}
+
+/* ---------- Ein Minispiel ---------- */
+function spiel(def){
+  const seedRoh=Q.get('seed');const seed=seedRoh===null?neuerSeed():(isNaN(+seedRoh)?seedRoh:+seedRoh);
+  const breite=Math.max(300,Math.min(480,+(Q.get('b')||390)));
+  const ohneCountdown=Q.get('cd')==='0';
+  const {stopKnopf}=kopf(def.emoji+' '+def.name,'seed '+seed+' · '+def.dauer+' s · '+(def.besser==='hoch'?'hoch':'niedrig')+' besser',true);
+  const b=$('div','buehne',seite);
+  const r=$('div','rahmen',b);r.style.width=breite+'px';
+  const flaeche=$('div','spielflaeche',r);
+  let lauf=null,fertigZahl=0,gestoppt=false,tStart=0;
+
+  function titelkarte(){
+    const k=$('div','karte',r);
+    $('div','gross',k,def.emoji);$('h1','',k,def.name);$('div','regel',k,def.regel);$('p','',k,def.anleitung);
+    const c=$('div','chips',k);[def.dauer+' s',(def.besser==='hoch'?'↑ hoch besser':'↓ niedrig besser')].concat(def.arten).forEach(t=>$('span','',c,t));
+    const go=$('button','btn mint',k,'Los geht’s!');
+    go.onclick=()=>{synth('tipp');k.remove();starten()};
+  }
+  function starten(){
+    fertigZahl=0;gestoppt=false;tStart=performance.now();flaeche.textContent='';
+    protokoll('starten('+def.id+', seed '+seed+(ohneCountdown?', ohneCountdown':'')+')');
+    lauf=def.starten(flaeche,{seed,ton,vibrieren,ohneCountdown,
+      fertig(w){fertigZahl++;const s=((performance.now()-tStart)/1000).toFixed(1);
+        protokoll('fertig('+w+') nach '+s+' s'+(gestoppt?'  ⚠ NACH stopp()!':'')+(fertigZahl>1?'  ⚠ '+fertigZahl+'. Aufruf!':''));
+        if(fertigZahl===1&&!gestoppt)setTimeout(()=>ergebnis(w,s),250)}});
+    if(!lauf||typeof lauf.stopp!=='function')protokoll('⚠ starten gibt kein {stopp} zurück');
+  }
+  function ergebnis(w,sek){
+    const k=$('div','karte',r);
+    $('div','',k,def.emoji+' '+def.name);
+    $('div','wert',k,def.format(w));
+    $('div','muted',k,'Wert '+w+' · fertig nach '+sek+' s · fertig-Aufrufe: '+fertigZahl);
+    const t=$('table','',k);
+    const zeilen=[{n:'Du',w,ich:true}].concat([0,0.25,0.5,0.75,1].map(s=>({n:'Bot Stärke '+s,w:def.bot(seed,s)})));
+    zeilen.sort((a,b)=>def.besser==='hoch'?b.w-a.w:a.w-b.w);
+    zeilen.forEach((z,i)=>{const tr=$('tr',z.ich?'ich':'',t);$('td','',tr,(i+1)+'.');$('td','',tr,z.n);$('td','',tr,def.format(z.w))});
+    const a=$('div','acts',k);
+    const n=$('button','btn',a,'🔁 Nochmal (gleicher Seed)');n.onclick=()=>{aufraeumen();k.remove();starten()};
+    const m=$('button','btn ghost',a,'🎲 Neuer Seed');m.onclick=()=>location.search=url({seed:neuerSeed()});
+    const z=$('a','btn ghost',a,'← Zur Liste');z.href=url({spiel:null});
+  }
+  function aufraeumen(){if(lauf){gestoppt=true;lauf.stopp();lauf=null;protokoll('stopp()')}}
+  stopKnopf.onclick=()=>{if(!lauf)return;aufraeumen();r.querySelectorAll('.karte').forEach(x=>x.remove());
+    const k=$('div','karte',r);$('div','gross',k,'⏹');$('div','regel',k,'stopp() aufgerufen');
+    $('p','',k,'Alles sollte weg sein (keine Töne, kein fertig mehr – siehe Protokoll unten links).');
+    const n=$('button','btn',k,'🔁 Neu starten');n.onclick=()=>{k.remove();starten()}};
+  titelkarte();
+}
+
+const id=Q.get('spiel');
+if(id){const d=PCM.hole(id);if(d)spiel(d);else{kopf('Unbekanntes Minispiel',id,false);const l=$('div','liste',seite);$('div','empty',l,'Kein Minispiel mit der id „'+id+'“.')}}
+else liste();
+</script>
+</body>
+</html>
