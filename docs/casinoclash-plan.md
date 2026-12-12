@@ -53,18 +53,19 @@ Warteraum (Code, Einladen, Rundenzahl, Härtegrad, ohne Alkohol)
 
 ## 3. Schlucke – das Trinkspiel
 
-✅ Nach der Runde gibt es **beides**: Schlucke nach Platz **und** einen Bonus für große Gewinne.
+✅ Nach der Runde: Schlucke nach Platz (gratis) **und** 🛒 1 Minute Shop-Phase zum Kaufen (Maximilian, 12.12.2026:
+„am Ende der Runde eine Minute Shop-Phase“, „Schild kaufen … 1 Schluck Schild pro gekauftem Schild“).
+✅ **Geändert 12.12.2026** (Maximilian: „Schlucke nur am Ende durch Münzen und Platzierung, am Ende jeder Runde“,
+„nicht allzu viele, nur mit krass Glück“): **keine Sofort-Schlucke** mehr – Jackpot, Freispiele, Blackjack,
+Volltreffer, Kugelfall und Null bringen nur Chips; Pleite = Notkredit ohne Trinken.
 
 | Wann | Schlucke |
 |---|---|
-| Rundenwertung: 1. / 2. / 3. Platz (Gewinn der Runde) | **4 / 2 / 1** zum Verteilen |
-| Rundenwertung: Gewinn-Bonus 💡 | je volle **500 Chips** Rundengewinn **+1** zum Verteilen (höchstens +4) |
+| Rundenwertung: 1. / 2. / 3. Platz (Gewinn der Runde) | **3 / 2 / 1** zum Verteilen |
 | Rundenwertung: größter Verlierer | trinkt **2** |
-| Jackpot an einem Automaten | **5** zum Verteilen + Fanfare bei allen |
-| Blackjack mit 21 aus zwei Karten | **1** zum Verteilen |
-| Roulette: Volltreffer auf eine Zahl | **3** zum Verteilen |
-| Roulette: Kugel fällt auf 0 | alle, die am Kessel gesetzt haben, trinken **1** |
-| Pleite | trinkt **2**, dann Notkredit |
+| Highroller-Runde (letzte) | Platz-Schlucke doppelt |
+| 🛒 Shop-Phase (1 Min. nach jeder Runde) | Schlucke **kaufen**: 1. = 100, 2. = 200, 3. = 300 Chips … (jede Runde neu) |
+| 🛡️ Schild im Laden | wehrt **1 Schluck** ab, stapelbar, Preis steigend wie oben |
 | Duell verloren (Abschnitt 6) | trinkt den Einsatz in Schlucken (1–3) |
 | An der Bar „eine Runde schmeißen“ (500 Chips) | alle anderen trinken **1** |
 
@@ -235,7 +236,7 @@ Jeder Abschnitt wird auf Handybreite geprüft, getestet, dokumentiert und erst n
 Beantwortet am 12.12.2026:
 
 1. Laufen → ✅ **Joystick** (frei laufen).
-2. Schlucke nach der Runde → ✅ **beides**: nach Platz (4/2/1, Verlierer trinkt 2) plus Bonus für große Gewinne.
+2. Schlucke nach der Runde → ✅ **beides**: nach Platz (3/2/1, Verlierer trinkt 2) plus Staffel-Bonus für Chips-Gewinn; seit 12.12. keine Sofort-Schlucke.
 3. Chips → ✅ **über alle Runden behalten**, Gesamtsieger am Ende.
 4. Extras → ✅ **Kugelfall (Plinko)** zum Start; Rakete, Entenrennen, Duelle, Poker light später.
 

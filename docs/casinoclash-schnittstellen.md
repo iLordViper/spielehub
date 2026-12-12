@@ -96,6 +96,7 @@ Aufbau eines Spiels (`def`):
 | `minEinsatz, maxEinsatz` | Grenzen pro Einsatz (maxEinsatz = null → alles) |
 | `maxQuote` | höchste mögliche Auszahlung als Vielfaches des Einsatzes (die Leitung deckelt damit) |
 | `gemeinsam` | true = alle sehen dasselbe (Roulette) |
+| `vollbild` | optional, true = die Platte füllt die ganze Halle (index.html macht sie so hoch wie die Halle, die obere Leiste mit Uhr und Chips bleibt). Das Spiel zeigt dann oben rechts einen großen Knopf „✕ Aufstehen“ (→ `opt.schliessen`). Automat: true |
 | `oeffnen(el, opt)` → `{schliessen(), rundenende()}` | Platte in `el` aufbauen (el ist leer, füllt die Breite, Höhe ≈ 55 % des Bildschirms, mindestens 360 px breit benutzbar) |
 | `rundenende()` | (am def) offene Züge sofort fair abschließen – auch wenn die Platte zu ist |
 | `simulieren(rng, einsatz, wahl)` → `{gewinn, extra, einsatz?}` | reine Regel für Tests/Quoten (ohne Bildschirm). `einsatz` nur, wenn insgesamt mehr gesetzt wurde (Blackjack verdoppelt) |
@@ -116,13 +117,16 @@ Aufbau eines Spiels (`def`):
 | `schliessen()` | das Spiel möchte die Platte schließen („Aufstehen“) |
 
 `extra` (alles optional, die Logik macht daraus Schlucke):
-`{jackpot:true}` (Automat, höchster Gewinn), `{blackjack:true}` (21 aus zwei Karten),
+`{jackpot:true}` (Automat: Gewinn ≥ 200× Einsatz), `{freispiele:true, anzahlFrei}` (Automat: dieser Dreh hat Freispiele
+ausgelöst – nur Statistik/Ticker/Effekte, keine Schlucke), `risiko` (Automat: gespielte Risiko-Runden), `{blackjack:true}` (21 aus zwei Karten),
 `{volltreffer:true}` (Roulette, einzelne Zahl getroffen), `{null:true}` (Roulette: Kugel auf 0 und
 dieser Zug hatte Wetten auf dieser Drehung), `{gross:true, faktor}` (Kugelfall ≥ 10×), `faktor` (Zahl),
 `{verdoppelt:true}` (Blackjack), `{zurueck:true}` (Roulette: Wette vor Schluss gelöscht, gewinn = Einsatz – kein Spiel,
 keine Schlucke).
 
-Züge je Spiel: Automat/Kugelfall 1 Zug je Dreh/Kugel; Blackjack 1 Zug je Hand, **Verdoppeln = zweiter Zug**
+Züge je Spiel: Automat 1 Zug je Dreh – **inklusive der ganzen Freispiel-Serie und des Risiko-Spiels**
+(`fertig` erst nach der Serie bzw. nach NEHMEN/verlorenem Risiko, bei `schliessen`/`rundenende` sofort mit dem
+schon feststehenden Betrag); Kugelfall 1 Zug je Kugel; Blackjack 1 Zug je Hand, **Verdoppeln = zweiter Zug**
 (beide werden zusammen abgerechnet); Roulette 1 Zug je gesetztem Chip – `volltreffer`/`null` stehen je
 Drehung nur an **einem** Zug des Spielers (keine doppelten Schlucke).
 
@@ -133,7 +137,8 @@ Regeln für alle Spiele:
 - Roulette-Drehungen: `def.drehungen(runde)` → `[{k, schluss, dreh, zahl}]` (schluss = Wetten zu, dreh =
   Kugel fällt). Erste Drehung 30 s nach Rundenstart, dann alle 30 s; die letzte fällt spätestens 3 s vor
   `runde.ende`. Zahl aus `helfer.zufall(runde.seed, 'roulette', k)`.
-- Auszahlungsquoten (über `simulieren`, 1 Mio. Züge im Test): Automat 94–97 %, Blackjack mit
+- Auszahlungsquoten (über `simulieren`, 1 Mio. Züge im Test): Automat 101–104 % exakt (bewusst besser als im
+Casino; maxQuote 1000),  Blackjack mit
   Grundstrategie ≈ 98–100 %, Roulette 97,3 % (europäisch, eine 0), Kugelfall 96–98 % je Risikostufe.
 - Einsatz-Knöpfe 10 · 50 · 100 · 500 · Alles, „Nochmal“ mit gleichem Einsatz; Tippflächen ≥ 44 px.
 
@@ -170,12 +175,14 @@ Eingaben (`CCLogik.eingabe(S, uid, e, jetzt)` → `{S, ereignisse} | {fehler}`):
 |---|---|---|
 | `zug` | `{spiel, station, einsatz, gewinn, extra, r}` (r = Rundennummer) | Phasen runde/kasse; gewinn wird auf `einsatz × maxQuote` gedeckelt; Einsatz höchstens die Chips |
 | `verteilen` | `{an: {uid: n}}` | jederzeit (Guthaben, auch in Teilen) |
+| `kaufen` | `{an: {uid: n}}` – Schlucke mit Chips kaufen, Preis `shopPreis(gekauft, n)` | nur Phase abrechnung (Shop) |
+| `schild` | `{anzahl: k}` – Schilde kaufen (1 Schild = 1 abgewehrter Schluck) | nur Phase abrechnung (Shop) |
 
 Weitere API: `neuesSpiel(opt)`, `weiter(S, jetzt)` (Phasenwechsel nach phaseBis), `verteilBedarf`,
-`botGuthaben`, `rangliste`, `ehrungen`, `KONST` (Zeiten, Schluck-Tabellen, Härtegrade).
-Schluck-Regeln: Plan Abschnitt 3 (4/2/1 + je 500 Gewinn +1, höchstens +4; größter Verlierer trinkt 2;
-Jackpot 5, Blackjack 1, Volltreffer 3, Kugelfall ≥ 10× 2 zum Verteilen; Roulette-0 trinkt 1; Pleite trinkt 2,
-dann Notkredit 300; letzte Runde Platz-Schlucke doppelt).
+`botGuthaben`, `botShop`, `shopPreis`, `rangliste`, `ehrungen`, `KONST` (Zeiten, Schluck-Tabellen, Härtegrade).
+Schluck-Regeln: Plan Abschnitt 3 (Platz 3/2/1 gratis, größter Verlierer trinkt 2, Laden + Schild).
+Seit 12.12.2026 KEINE Sofort-Schlucke (Extras zählen nur für Statistik/Effekte). Schlucke gibt es nur nach der Runde:
+Platz 3/2/1 gratis + Laden ({art:'kaufen',an}, {art:'schild',anzahl}) in der Shop-Phase 'abrechnung' (60 s).
 
 ## 5. Raum und Aktionen (Leiter)
 
@@ -194,8 +201,9 @@ nachgezogen.
 
 `CCToene.spielen(name, wert?)`, `CCToene.musik(an, {schnell})`, `CCToene.stumm(bool)`, `CCToene.musikStumm(bool)`.
 Namen (= `CCSpiele.TOENE`): `klick, chip, walze, walzeStopp, gewinnKlein, gewinnGross, jackpot, verloren,
-karte, mischen, kugelRoll, kugelFaellt, stift, fach, muenzen, trink, pleite, rundeStart, rundeEnde, tick`.
-`wert` (optional): `stift` = Reihe 0…11 (Tonhöhe), `fach` = Güte 0…1, `chip` = Stapelhöhe. Unbekannte
+karte, mischen, kugelRoll, kugelFaellt, stift, fach, muenzen, trink, pleite, rundeStart, rundeEnde, tick, freispiele, streu, ausbreiten, linie`.
+`wert` (optional): `stift` = Reihe 0…11 (Tonhöhe), `fach` = Güte 0…1, `chip` = Stapelhöhe, `walze` = Länge
+(1 = 2,2 s), `streu` = wie viele Streu-Symbole schon liegen (0…1), `linie` = welche Gewinnlinie (0…1). Unbekannte
 Namen werden ignoriert. Alles erzeugt (Oszillatoren/Rauschen), keine Dateien. Ohne Benutzer-Tipp kein Ton (AudioContext erst nach Klick).
 
 ## 7. Grafik – `CCGrafik`, Steuerung – `CCSteuerung`

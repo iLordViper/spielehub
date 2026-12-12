@@ -3,7 +3,7 @@
 Spiel im Hub (Partyspiel): **das Casino-Trinkspiel.** 2–10 Leute, jeder am eigenen Handy. Alle laufen
 als ihre Hub-Figur per **Joystick** durch ein Neon-Casino und zocken in Runden à 3 Minuten an
 **Automaten, Blackjack, Roulette (ein Kessel für alle) und Kugelfall** – nur mit Spielgeld (Chips).
-Nach jeder Runde Abrechnung: Wer am meisten gewonnen hat, verteilt die meisten Schlucke.
+Nach jeder Runde 1 Minute Shop-Phase: Platz 1/2/3 verteilt Schlucke gratis, weitere Schlucke und 🛡️ Schilde kauft man mit Chips.
 **Trinkspiel ab 18**; Modus „Ohne Alkohol“ spielt mit Strafpunkten. Kein Chat – geredet wird am Tisch.
 Eigene Gestaltung, keine echten Casino-Marken, kein echtes Geld, nichts zu kaufen.
 
@@ -11,10 +11,9 @@ Eigene Gestaltung, keine echten Casino-Marken, kein echtes Geld, nichts zu kaufe
 - Vertrag zwischen den Bausteinen (Uhr, Karte, Spiele, Spielstand S, Raum, Töne, Grafik): `docs/casinoclash-schnittstellen.md`
 - Bauplan aller Partyspiele (Raum, Leitung, Regeln für alle): `docs/partyspiele-bauplan.md`
 
-Stand: **Abschnitt A** (12.12.2026, nur lokal committet, **nicht hochgeladen**, noch keine Hub-Kachel).
-Spielbar mit `casinoclash/?demo` (Bots, ohne Datenbank), kurze Runden mit `?demo&schnell` (45 s).
-Noch nicht da (Abschnitt B/C): Hub-Kachel, Datenbankregel (`firestore.rules`, Liste der großen
-Warteräume), Hub-Erfolge, TV-Ansicht, weitere Spiele (Rakete, Entenrennen, Duelle, Würfeltisch, Poker).
+Stand: **Hub 1.6.0** (12.12.2026) – live im Hub mit Kachel, Erfolgen und Datenbankregel; Live-Test mit
+3 Testspielern bestanden (ganze Partie, Shop, Schild, Neuladen mitten in der Runde, Hub-Gutschrift).
+Demo mit Bots: `casinoclash/?demo`, kurze Runden mit `?schnell` (45 s Runde, 30 s Shop).
 
 ## Für Spieler – kurz
 
@@ -25,12 +24,16 @@ Warteräume), Hub-Erfolge, TV-Ansicht, weitere Spiele (Rakete, Entenrennen, Duel
    Vor einem Automaten/Tisch erscheint rechts **„🎰 Spielen“** (🃏 Hinsetzen, 🎡 Setzen, 🔻 Spielen).
 4. Das Spiel öffnet sich als **Platte von unten**; **✕ Aufstehen** bringt den Joystick zurück.
    Roulette-Einsätze bleiben liegen, auch wenn du aufstehst – der Kessel dreht alle 30 s für alle.
-5. **Sofort-Schlucke** (landen als Guthaben 🎁 oben): Jackpot 5 · Blackjack 1 · Roulette-Volltreffer 3 ·
-   Kugelfall ab 10× 2. Kugel auf 0 = selbst 1 trinken. **Pleite** (< 10 Chips): 2 trinken, dann
+5. **Keine Sofort-Schlucke**: Jackpots, Freispiele, Blackjack usw. bringen nur Chips. **Pleite** (< 10 Chips):
    Notkredit 300 Chips (wird am Ende abgezogen) – niemand fliegt raus.
-6. Nach 3 Minuten **„Rien ne va plus!“**, dann **Abrechnung**: Platz 1/2/3 verteilen 4/2/1 Schlucke,
-   je volle 500 Chips Rundengewinn +1 (höchstens +4), der größte Verlierer trinkt 2.
-   Die letzte Runde ist die **💎 Highroller-Runde** (Platz-Schlucke doppelt).
+6. Nach 3 Minuten **„Rien ne va plus!“**, dann **1 Minute Shop-Phase** (Phase `abrechnung`) – nur hier
+   gibt es Schlucke: Platz 1/2/3 verteilt 3/2/1 **gratis**, der größte Verlierer trinkt 2.
+   - 🛒 **Schlucke kaufen**: Leute antippen; erst werden die Gratis-Schlucke verbraucht, jeder weitere kostet Chips –
+     pro Runde steigend 100, 200, 300 … (`CCLogik.KONST.SHOP.preisJe`, `CCLogik.shopPreis`). Eingabe `{art:'kaufen',an:{uid:n}}`.
+   - 🛡️ **Schild**: 1 Schild = 1 abgewehrter Schluck (stapelbar, gilt für alle Schlucke, auch Verlierer), Preis
+     genauso steigend mit eigenem Zähler. Eingabe `{art:'schild',anzahl:k}`. Ereignis `abgewehrt`.
+   - Gekaufte Chips fehlen am Ende in der Wertung. Wer im Laden alles ausgibt, bekommt zum Rundenstart den Notkredit.
+   - Bots kaufen auch ein (`CCLogik.botShop`, Chance `ZEIT.botLaden` in leiter.js).
 7. **Schlucke verteilen**: Leute antippen (+1), „−“ nimmt zurück, 🎲 zufällig. Geht jederzeit über 🎁
    oben, auch in Teilen – das Spiel läuft weiter.
 8. Trifft dich ein Befehl, kommt groß **„Trink 3! – von Kai · Grund“**.
@@ -64,11 +67,12 @@ Warteräume), Hub-Erfolge, TV-Ansicht, weitere Spiele (Rakete, Entenrennen, Duel
 | `casinoclash/spiele/register.js` | `CCSpiele` | Liste der Casino-Spiele, gemeinsame Helfer, Tonnamen |
 | `casinoclash/spiele/automat.js`, `blackjack.js`, `roulette.js`, `kugelfall.js` | – | die Casino-Spiele (melden sich bei CCSpiele an) |
 | `casinoclash/demo-db.js` | `DemoDB` | Speicher-Datenbank für `?demo` (Kopie aus Partyclash) |
+| `casinoclash/tv.js` | `CCTV` | TV-Ansicht `?tv=CODE` (nur lesen): Rangliste, Halle, Uhr, Einblendungen, Shop-Phase, Siegerehrung |
 | `casinoclash/*.test.js`, `spiele/spiele.test.js` | – | Node-Tests (siehe unten) |
 | `casinoclash/spiele/test.html`, `grafik-test.html` | – | Testseiten im Browser für Spiele bzw. Halle |
 
 Ladereihenfolge im Browser: core, firebase, games → karte → logik → spiele/register → spiele/* → leiter →
-toene → steuerung → grafik → demo-db → Seitenskript.
+toene → steuerung → grafik → demo-db → tv → Seitenskript.
 
 ## Wie ein Abend abläuft (technisch)
 
@@ -106,10 +110,10 @@ werden beim nächsten Öffnen nachgetragen (letzte 3 Tage).
 ## Testen
 
 ```
-node casinoclash/logik.test.js      Regeln (216 Prüfungen)
-node casinoclash/leiter.test.js     Spielleitung: ganze Partien mit Bots, Schreib-Abstände, Leiterwechsel, DemoDB (72 Prüfungen)
+node casinoclash/logik.test.js      Regeln inkl. Shop und Schild (241 Prüfungen)
+node casinoclash/leiter.test.js     Spielleitung: ganze Partien mit Bots, Schreib-Abstände, Leiterwechsel, DemoDB, Bots im Laden (75 Prüfungen)
 node casinoclash/karte.test.js      Karte, Kollision, Wege (998 Prüfungen)
-node casinoclash/spiele/spiele.test.js   alle Casino-Spiele (285 Prüfungen, 1 Mio. Runden je Spiel; schnell = 100.000)
+node casinoclash/spiele/spiele.test.js   alle Casino-Spiele inkl. 5-Walzen-Automat, Freispiele, Rückfluss 101–104 % (319 Prüfungen, 1 Mio. Runden je Spiel; schnell = 100.000)
 ```
 
 Im Browser (lokaler Server `node tools/lokal-testen.js`, Port 8080):
@@ -123,8 +127,8 @@ Einzelne Spiele: `casinoclash/spiele/test.html`, Halle: `casinoclash/grafik-test
   `docs/casinoclash-schnittstellen.md` Abschnitt 4 (Felder `id, name, emoji, regel, anleitung, minEinsatz,
   maxEinsatz, maxQuote`, Funktionen `oeffnen`, `simulieren`, `bot`, optional `rundenende`). In
   `index.html` ein `<script>` dazu und in `SPIEL_KNOPF` den Knopftext. Station(en) in `karte.js`
-  (`KARTE.stationen`, Feld `spiel:'<id>'`). Extra-Schlucke (z. B. `{jackpot:true}`) in
-  `CCLogik.KONST.EXTRA_SCHLUCKE` und Grundtext in `GRUND` (index.html). Test in `spiele/spiele.test.js`.
+  (`KARTE.stationen`, Feld `spiel:'<id>'`). Extras (z. B. `{jackpot:true}`) bringen seit 12.12.2026 keine Schlucke
+  (`CCLogik.KONST.EXTRA_SCHLUCKE` ist leer – Schlucke nur in der Rundenwertung). Test in `spiele/spiele.test.js`.
 - **… eine Station** (noch ein Automat, ein Tisch): Eintrag in `KARTE.stationen` in `karte.js`
   (`id, spiel, name, thema, x, y, b, h, platz, radius`), dann `node casinoclash/karte.test.js`.
 - **… einen Ton**: Name in `CCSpiele.TOENE` (register.js) und Erzeugung in `toene.js`.
@@ -134,10 +138,60 @@ Einzelne Spiele: `casinoclash/spiele/test.html`, Halle: `casinoclash/grafik-test
 - **… eine Einstellung** im Warteraum: `EINST_STD` und `VIEWS.raum` (index.html), auswerten in
   `CCLeiter.startPatch` → `CCLogik.neuesSpiel`.
 
-## Offen (Abschnitt B/C/D)
+## TV-Ansicht
 
-- Hub-Kachel in `shared/games.js`, Hub-Erfolge in `shared/erfolge.js`.
-- `firestore.rules`: `casinoclash` in die Liste großer Warteräume (bis 10 Leute) – **vorher Regeln sichern,
-  nur mit Freigabe veröffentlichen**.
-- TV-Ansicht, Ein-Handy-Modus, weitere Spiele (siehe Plan Abschnitt 12).
-- Name „Casinoclash“ und 5 Runden als Standard noch bestätigen (Plan Abschnitt 14).
+**📺 Das ganze Casino groß auf Fernseher oder Laptop** (Querformat, große Schrift). Der Fernseher spielt
+nicht mit und **schreibt nichts in die Datenbank** – gespielt wird am Handy.
+
+**So startest du sie**
+- Im Warteraum sieht der Gastgeber unter dem Code die Zeile **„📺 TV-Ansicht“** mit *Öffnen* und *Kopieren*.
+  Die Adresse `…/casinoclash/?tv=CODE` am Fernseher/Laptop öffnen (oder nur `…/casinoclash/?tv` und dort den
+  Code eintippen). Geht im Warteraum und mitten im Spiel; ein gerade beendetes Casino (≤ 30 Min.) zeigt die Siegerehrung.
+- ⛶ = Vollbild, 🔇/🔉/🎷 = Ton aus / leise Effekte / Effekte + Musik (Standard: aus, gemerkt in `cc_tv_ton`).
+- Nach **„Nochmal“** am Handy wechselt der Fernseher von selbst ins neue Casino.
+- **Testmodus:** `casinoclash/?demo&tv` (kurz: `?demo&tv&schnell`). Weil es ohne Datenbank nur einen Tab gibt,
+  legt die TV-Ansicht dann selbst ein Demo-Casino in der DemoDB an: 7 Bots treten bei, nach ~3 s startet es
+  (3 Runden), geleitet mit dem echten `CCLeiter.leiten` von der uid `demo-leitung` (spielt nicht mit). 25 s nach
+  der Siegerehrung kommt automatisch „Nochmal“. Der Warteraum-Knopf öffnet im Testmodus genau das im neuen Tab.
+
+**Was sie zeigt**
+| Wo | Was |
+|---|---|
+| oben | Logo · Runde x/y (💎 Highroller) · Uhr der Phase (Einlass, Restzeit, Kasse, Shop – rot blinkend in den letzten 10 s) · Hinweis zur Phase · Code zum Mitspielen · Ton · Vollbild; darunter ein Fortschrittsbalken |
+| links | Rangliste: Platz, Avatar (Ring in der Figurfarbe), Chips gesamt (Chips − Kredit), ± Rundengewinn, 🍺 getrunken, 🛡️ Schilde, 🎁 offen, Kredit. Zeilen rutschen weich an ihren Platz, Stand blitzt grün/rot |
+| Mitte | die Halle mit allen Figuren (`CCGrafik` mit `tv:true` = ganze Karte, größere Namen), Blasen „💰 +800“, Effekte |
+| rechts | Gerade im Casino (wie viele an 🎰 🃏 🎡 🔻 / laufen), Rekorde (größter Gewinn, Jackpots, Pleiten, Schlucke), Verlauf |
+| Einblendungen | Karte in der Mitte: Rundenstart, „Rien ne va plus!“, **JACKPOT** (+ Konfetti). Leisten oben: ★ Freispiele ★, 🍺 Trinken, 🛡️ „X wehrt … ab“, 💸 Pleite |
+| Shop-Phase | Blatt über der Halle: Rundenergebnis (Platz, ± Gewinn, 🎁/🍺, 🛒 gekauft, 🛡️), Prost-Liste der Phase, Laden live, Countdown |
+| Ende | Siegerehrung: Podest, Ehrungen, Kassenbuch |
+
+Breiten: ab 1100 px drei Spalten, 760–1100 px ohne rechte Spalte, darunter nur Halle. Geprüft bei 1280×720,
+1920×1080 und ~750 px Breite.
+
+**Wie sie funktioniert**: `index.html` → `boot()` → `CCTV.starten({...})` (Weiche `Q.has('tv')`, alle Hilfen als
+Parameter: `verbinden`, `pfad`, `ehrungen`, `gruende`, im Testmodus `quoten`, `botNamen`). `tv.js` meldet sich
+nur anonym an (`HubFirebase.start`), sucht den Raum per `where('code','==',CODE)` und liest ihn per `onSnapshot`
+(1 Lesevorgang je Raum-Änderung, wie ein Handy). Uhr wie am Handy (`versatz` aus `leiterZeit`), Figuren aus
+`R.fig` über `G.lage()`, Ereignisse aus `R.ev` (nur neue Pakete, nach einer Lücke ohne Effekte).
+
+**So fügst du ein neues Element hinzu** (alles in `casinoclash/tv.js`, Kopfkommentar dort)
+- *Einblendung für ein Ereignis*: in `beiEreignis()` einen `case` für `e.art` (Ereignisse aus `logik.js`/`ev.push`)
+  und darin `banner(text, art, uid)` (Leiste), `karte(html, ms, art)` (große Karte) oder `verlauf(text, uid)`.
+  Farbe der Leiste: CSS `.tvbn.<art>` im Block `STIL`.
+- *Wert in der Rangliste*: `zeileNeu()` (HTML) und `rangZeichnen()` (Text setzen, nur bei Änderung).
+- *Kachel rechts*: `rechtsHTML()`. *Shop-Phase / Siegerehrung*: `abrHTML()` / `endeHTML()`.
+- *Neue Phase*: `phaseText()` (Leiste), `phaseWechsel()` (Karte), `tick()` (Uhr, Licht, Musik).
+- Zeiten und Grenzen (Anzeigedauer, wie viele Leisten …): `CCTV.KONST`.
+
+## Wiedereinstieg
+
+Lädt ein Handy mitten in der Partie neu (oder wird die Seite neu geöffnet), geht es **automatisch** zurück
+in die laufende Partie – einmal pro Laden, nur wenn genau eine Partie läuft, man sie nicht verlassen hat und
+sie in den letzten 10 Minuten aktiv war (index.html, `onSnapshot` der eigenen Partien, `Z.autoReinGeprueft`).
+
+## Offen (Abschnitt D, später)
+
+- **Bar mit Glücksbringern** (Plan Abschnitt 7: Kleeblatt, Sonnenbrille, Glücksmagnet, „Runde schmeißen“) –
+  passt gut als zweite Spalte in den Laden der Shop-Phase.
+- Weitere Spiele: Rakete, Entenrennen, Duelle, Würfeltisch, Poker light; zweites Casino.
+- Ein-Handy-Modus. Prüfung auf einem echten Mittelklasse-Handy (Ruckeln, Akku).
