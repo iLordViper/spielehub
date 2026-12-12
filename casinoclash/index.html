@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="de">
+<head>
+<!-- ==========================================================================
+     CASINOCLASH (casinoclash/index.html) – das Casino-Trinkspiel im Spiele-Hub
+     --------------------------------------------------------------------------
+     2–10 Leute, jeder am eigenen Handy. Alle laufen als Figur (Hub-Avatar) per
+     Joystick durch ein Neon-Casino und zocken in Runden à 3 Minuten an Automaten,
+     Blackjack, Roulette und Kugelfall – nur mit Spielgeld (Chips). Nach jeder
+     Runde Abrechnung: wer am meisten gewonnen hat, verteilt die meisten Schlucke.
+     Trinkspiel ab 18 (Modus „Ohne Alkohol“: Strafpunkte statt Schlucke).
+     Testmodus ohne Datenbank, mit Bots:  casinoclash/?demo   (kurze Runden: ?demo&schnell)
+
+     DATEIEN (Ladereihenfolge unten im <script>-Block)
+       ../shared/core.js, firebase.js, games.js   Hub (Avatar, Toasts, Firebase)
+       karte.js        Casino-Grundriss, Laufen, Kollision, Wege     CCKarte
+       logik.js        Regeln, ohne Bildschirm                       CCLogik
+       spiele/register.js + automat, blackjack, roulette, kugelfall  CCSpiele
+       leiter.js       Spielleitung: Takt, Bots, Hub-Statistik       CCLeiter
+       toene.js        erzeugte Casino-Töne und Musik                CCToene
+       steuerung.js    schwebender Joystick                          CCSteuerung
+       grafik.js       Casino-Halle auf <canvas>                     CCGrafik
+       demo-db.js      Speicher-Datenbank für ?demo                  DemoDB
+     Plan: docs/casinoclash-plan.md · Vertrag: docs/casinoclash-schnittstellen.md
+     Bauplan aller Partyspiele: docs/partyspiele-bauplan.md
+
+     WAS WO GESPEICHERT WIRD
+       partien/casinoclash/liste/{id}          der Raum (Spielstand S in „spiel“, Figuren in „fig“)
+       …/{id}/aktionen/{uid}                   {l:[{n,e}], lage, at} – liest nur die Spielleitung
+       spielstand/casinoclash/spieler/{uid}    punkte, muenzen, siege, spiele, jackpots, besterGewinn,
+                                               rundenSiege, schluckeVerteilt, gezaehlt
+     Browser: cc_ab18, cc_ton, cc_musik, cc_stand (Kopie). Testmodus: cc_demo_…
+
+     CHIPS AM HANDY: Die Casino-Spiele laufen auf dem Handy. Jeder Spielzug wird
+     als Eingabe {art:'zug', einsatz, gewinn, extra} an die Leitung geschickt.
+     Bis sie ihn bestätigt (verarbeitet[uid]), rechnet das Handy selbst weiter:
+     lokaleChips() = Chips laut Leitung + noch offene Züge − Einsätze, die gerade
+     im Spiel stecken (z. B. eine laufende Blackjack-Hand).
+     ========================================================================== -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Casinoclash</title>
+<meta name="theme-color" content="#12051F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%B0%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800;900&display=swap">
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+/* ==========================================================================
+   Nur Casinoclash. Look: Neon-Casino bei Nacht – Schwarzviolett, Gold, Pink, Türkis.
+   Hochformat 360–430 px. Daumenzone unten: Joystick links, „Spielen“ rechts,
+   darüber die Platte des Casino-Spiels.
+   ========================================================================== */
+:root{--bg:#12051F;--bg2:#0B0314;--surface:#241035;--surface-2:#35184D;--line:#5A2A7A;--pink:#FF3EA5;--cyan:#22E3D2;--lila:#8A3BFF;--rot:#FF4D6D;--gruen:#2FD27A;--goldd:#B57A00;--shadow:#06010C}
+body{background:radial-gradient(120% 60% at 50% -10%,#4A1270 0%,rgba(74,18,112,0) 60%),radial-gradient(90% 45% at 100% 100%,rgba(255,197,61,.16),rgba(255,197,61,0) 70%),radial-gradient(80% 40% at 0% 80%,rgba(34,227,210,.12),rgba(34,227,210,0) 70%),var(--bg)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webkit-user-select:none;user-select:none}
+button:disabled{cursor:default}
+span.av{display:block;flex:none;overflow:hidden;border-radius:50%}
+span.av svg{display:block;width:100%;height:100%}
+.logo span,.hero-logo span{color:var(--gold);text-shadow:0 3px 0 #6E4600}
+.muted{color:var(--muted)}
+.hinw{font-size:12.5px;color:var(--muted);font-weight:800;text-align:center;margin-top:8px;line-height:1.4}
+h2.sec{font-family:var(--font-display);font-weight:400;font-size:20px;margin:22px 0 8px;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+h2.sec small{font-family:var(--font-body);font-size:12px;color:var(--muted);font-weight:800}
+.tag{font-size:11.5px;font-weight:900;padding:4px 9px;border-radius:99px;background:var(--surface-2);white-space:nowrap}
+.tag.go{background:var(--gold);color:#2A1700}
+.acts{display:grid;gap:10px;margin-top:16px}
+.optrow{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--surface);border-radius:16px;padding:12px 14px;margin-top:8px;font-weight:900;width:100%;text-align:left;min-height:52px}
+.optrow small{display:block;font-size:11.5px;color:var(--muted);font-weight:800}
+/* ---------- Menü ---------- */
+.hero{text-align:center;padding-top:4px}
+.hero .unter{font-weight:800;color:var(--muted);font-size:14px;margin-top:2px}
+.slot{font-size:46px;line-height:1;margin-bottom:4px;filter:drop-shadow(0 0 18px rgba(255,197,61,.55))}
+.marq{display:flex;justify-content:center;gap:7px;margin:8px 0 2px}
+.marq i{width:9px;height:9px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px var(--gold);animation:blink 1.2s infinite}
+.marq i:nth-child(2n){animation-delay:.6s;background:var(--pink);box-shadow:0 0 8px var(--pink)}
+@keyframes blink{50%{opacity:.25}}
+.modes{display:grid;gap:12px;margin-top:16px}
+.mode{position:relative;border-radius:22px;padding:14px 16px;text-align:left;display:flex;align-items:center;gap:14px;width:100%;color:#fff;background:linear-gradient(150deg,var(--g1),var(--g2));box-shadow:0 6px 0 var(--sh),0 0 26px rgba(255,197,61,.18);overflow:hidden;min-height:84px}
+.mode::before{content:"";position:absolute;width:150px;height:150px;border-radius:50%;right:-50px;top:-70px;background:rgba(255,255,255,.12)}
+.mode:active:not(:disabled){transform:translateY(5px);box-shadow:0 1px 0 var(--sh)}
+.mode:disabled{filter:grayscale(.7);opacity:.6}
+.mode .big{font-size:38px;flex:none}
+.mode h3{font-family:var(--font-display);font-weight:400;font-size:23px;margin:0;line-height:1.05}
+.mode p{margin:3px 0 0;font-size:12.5px;font-weight:800;opacity:.95;line-height:1.3}
+.codeform{display:flex;gap:8px;margin-top:12px}
+.codeform .inp{flex:1;text-transform:uppercase;letter-spacing:.3em;font-family:var(--font-display);font-size:22px;text-align:center;min-width:0}
+.ab18{margin-top:14px;border-radius:18px;padding:14px;background:linear-gradient(150deg,rgba(255,62,165,.18),rgba(138,59,255,.18));border:2px solid rgba(255,62,165,.5);font-size:14px;line-height:1.45}
+.ab18 b{color:var(--pink)}
+.regeln{text-align:left;font-size:14px;line-height:1.5;color:var(--ink);padding-left:18px;margin:0}
+.regeln li{margin:4px 0}
+/* ---------- Warteraum ---------- */
+.codebox{text-align:center;margin:10px 0 4px}
+.codebox small{display:block;font-size:12px;font-weight:900;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.codebox b{font-family:var(--font-display);font-weight:400;font-size:56px;letter-spacing:.18em;color:var(--gold);text-shadow:0 4px 0 #6E4600,0 0 30px rgba(255,197,61,.35)}
+.pgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px 8px;margin-top:8px}
+.pslot{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;position:relative}
+.pslot .av{width:100%;max-width:58px;aspect-ratio:1;border:3px solid var(--surface-2)}
+.pslot.leer .av{border-style:dashed;display:grid;place-items:center;color:var(--muted);font-size:20px;background:var(--bg2)}
+.pslot .nm{font-size:11.5px;font-weight:800;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pslot .kr{position:absolute;top:-8px;right:0;font-size:15px}
+.pslot .weg{position:absolute;top:-6px;left:-2px;width:24px;height:24px;border-radius:50%;background:var(--rot);font-size:13px;display:grid;place-items:center}
+.seg button{min-height:44px}
+/* ---------- Spielansicht ---------- */
+body.inspiel #app{display:none}
+#spiel{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;background:#0B0314;max-width:620px;margin:0 auto;overflow:hidden}
+#spiel[hidden]{display:none}
+.gbar{flex:none;display:flex;align-items:center;gap:6px;padding:calc(6px + env(safe-area-inset-top,0px)) max(8px,env(safe-area-inset-right,0px)) 6px max(8px,env(safe-area-inset-left,0px));background:linear-gradient(#2A0F3F,#170828);box-shadow:0 2px 0 rgba(255,197,61,.35),0 6px 18px rgba(0,0,0,.5);position:relative;z-index:6;min-height:56px}
+.gb{flex:none;width:44px;height:44px;border-radius:14px;background:var(--surface-2);display:grid;place-items:center;font-size:19px;border:2px solid var(--line)}
+.uhrbox{flex:none;text-align:center;min-width:58px;line-height:1}
+.uhrbox small{display:block;font-size:9.5px;color:var(--muted);font-weight:900;letter-spacing:.05em;text-transform:uppercase;margin-bottom:2px}
+.uhrbox b{font-family:var(--font-display);font-weight:400;font-size:19px;font-variant-numeric:tabular-nums}
+.uhrbox.knapp b{color:var(--rot);animation:blink .5s infinite}
+.meine{flex:1;min-width:0;display:flex;gap:4px;justify-content:flex-end;align-items:center}
+.meine span{display:inline-flex;align-items:center;gap:3px;padding:5px 8px;border-radius:99px;background:rgba(0,0,0,.35);font-weight:900;font-size:13.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.meine .chips{background:linear-gradient(#3A2400,#241500);border:1.5px solid rgba(255,197,61,.6);color:var(--gold);font-size:15px}
+.meine .plus{color:var(--gruen)}.meine .minus{color:#FF8FA3}
+.meine .gut{background:linear-gradient(90deg,#FFB800,#FF3EA5);color:#fff;animation:puls 1.4s ease-in-out infinite}
+.halle{position:relative;flex:1;min-height:200px;overflow:hidden;touch-action:none}
+.halle canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#joy{position:absolute;inset:0;z-index:2}
+.minik{position:absolute;z-index:3;right:10px;top:10px;width:78px;height:96px;border-radius:12px;overflow:hidden;border:2px solid rgba(255,197,61,.55);background:rgba(11,3,20,.75);box-shadow:0 4px 12px rgba(0,0,0,.5)}
+.minik canvas{position:static}
+.bk{position:absolute;z-index:3;width:46px;height:46px;border-radius:15px;background:rgba(18,5,31,.78);border:2px solid rgba(255,255,255,.22);display:grid;place-items:center;font-size:20px;backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+.bk.l{left:10px;top:10px}
+#spielen{position:absolute;z-index:4;right:14px;bottom:calc(18px + env(safe-area-inset-bottom,0px));min-width:132px;min-height:72px;padding:0 18px;border-radius:24px;font-family:var(--font-display);font-size:24px;color:#2A1700;background:linear-gradient(#FFE27A,#FFB21F);box-shadow:0 7px 0 #B36B00,0 0 30px rgba(255,197,61,.6);animation:puls 1.3s ease-in-out infinite}
+#spielen small{display:block;font-family:var(--font-body);font-size:11px;font-weight:900;opacity:.75}
+#spielen[hidden]{display:none}
+#spielen:active{transform:translateY(5px);box-shadow:0 2px 0 #B36B00}
+.joyhinweis{position:absolute;z-index:3;left:14px;bottom:calc(22px + env(safe-area-inset-bottom,0px));pointer-events:none;font-weight:900;font-size:12.5px;color:rgba(255,255,255,.7);background:rgba(0,0,0,.35);padding:6px 10px;border-radius:99px}
+#ticker{position:absolute;z-index:3;left:12px;right:96px;top:64px;pointer-events:none;display:flex}
+#ticker span{background:rgba(14,4,24,.88);border:1px solid rgba(255,197,61,.35);border-radius:14px;padding:7px 11px;font-weight:900;font-size:13.5px;line-height:1.3;box-shadow:0 3px 0 rgba(0,0,0,.3);animation:tickIn .35s cubic-bezier(.2,1.4,.4,1)}
+@keyframes tickIn{from{transform:translateY(-10px);opacity:0}to{transform:none;opacity:1}}
+@keyframes puls{50%{transform:scale(1.035)}}
+/* Platte (Casino-Spiel) von unten */
+#platte{position:absolute;z-index:8;left:0;right:0;bottom:0;height:min(62svh,560px);min-height:330px;display:flex;flex-direction:column;background:linear-gradient(#1F0A33,#0E0418);border-radius:24px 24px 0 0;box-shadow:0 -3px 0 rgba(255,197,61,.45),0 -12px 40px rgba(0,0,0,.7);transform:translateY(105%);transition:transform .32s cubic-bezier(.2,1,.3,1);padding-bottom:env(safe-area-inset-bottom,0px)}
+#platte.auf{transform:none}
+#pinhalt{position:relative;flex:1;min-height:0}
+/* Karten in der Mitte (Rundenstart, Kassensturz …) */
+#karte{position:absolute;inset:0;z-index:7;display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:none}
+#karte[hidden]{display:none}
+.kk{pointer-events:auto;width:100%;max-width:360px;border-radius:26px;padding:18px 16px;text-align:center;color:#fff;background:linear-gradient(160deg,var(--k1,#8A3BFF),var(--k2,#2B0D45));box-shadow:0 8px 0 rgba(0,0,0,.35),0 0 0 3px rgba(255,197,61,.6) inset,0 0 40px rgba(255,197,61,.25);animation:kkIn .5s cubic-bezier(.2,1.5,.4,1)}
+@keyframes kkIn{from{transform:scale(.6) rotate(-4deg);opacity:0}to{transform:none;opacity:1}}
+.kk.raus{animation:kkOut .25s ease-in forwards}
+@keyframes kkOut{to{transform:scale(.85);opacity:0}}
+.kk .em{font-size:54px;line-height:1.1}
+.kk h3{font-family:var(--font-display);font-weight:400;font-size:28px;margin:4px 0;line-height:1.05}
+.kk p{margin:4px 0 0;font-weight:800;font-size:14.5px;line-height:1.4;opacity:.95}
+.kk .ober{font-size:12px;font-weight:900;letter-spacing:.1em;text-transform:uppercase;opacity:.85}
+.kk .gross{font-family:var(--font-display);font-size:64px;line-height:1;color:var(--gold);text-shadow:0 5px 0 #6E4600}
+/* Abrechnung / Verteilen: Blatt von unten */
+#blatt{position:absolute;z-index:9;left:0;right:0;bottom:0;max-height:84%;overflow-y:auto;overscroll-behavior:contain;background:linear-gradient(#24103A,#12061F);border-radius:24px 24px 0 0;box-shadow:0 -3px 0 rgba(255,197,61,.45),0 -12px 40px rgba(0,0,0,.7);padding:14px max(14px,env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));animation:hoch .35s cubic-bezier(.2,1,.3,1)}
+#blatt[hidden]{display:none}
+@keyframes hoch{from{transform:translateY(60%);opacity:0}to{transform:none;opacity:1}}
+.fk{display:flex;align-items:center;gap:10px;min-height:44px}
+.fk .tx{flex:1;min-width:0}
+.fk .t1{font-family:var(--font-display);font-size:22px;line-height:1.1}
+.fk .t2{font-size:12.5px;color:var(--muted);font-weight:800;line-height:1.3;margin-top:2px}
+.rang{display:grid;gap:5px;margin-top:10px;text-align:left}
+.rang div{display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.28);border-radius:12px;padding:6px 8px;font-weight:900;font-size:14px}
+.rang div.ich{box-shadow:inset 0 0 0 2px var(--gold)}
+.rang .av{width:30px;height:30px}
+.rang .pl{width:26px;text-align:center;font-size:17px;flex:none}
+.rang .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rang .w{font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap}
+.rang .w.plus{color:var(--gruen)}.rang .w.minus{color:#FF8FA3}
+.rang .s{font-size:12px;white-space:nowrap;opacity:.9}
+.wbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:66px;margin-top:10px;border-radius:22px;font-family:var(--font-display);font-size:25px;letter-spacing:.5px;color:#fff;background:linear-gradient(#FF7AC4,#FF3EA5);box-shadow:0 7px 0 #A1135E}
+.wbtn:active:not(:disabled){transform:translateY(5px);box-shadow:0 2px 0 #A1135E}
+.wbtn:disabled{filter:grayscale(.6);opacity:.55}
+.leute{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin-top:10px}
+.leute>div{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px 8px;border-radius:16px;background:var(--surface-2);border:2px solid var(--line);min-height:96px;min-width:0;cursor:pointer}
+.leute .av{width:46px;height:46px;pointer-events:none}
+.leute .nm{font-size:12.5px;font-weight:900;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px}
+.leute .sub{font-size:11px;color:var(--muted);font-weight:800}
+.leute .on{background:var(--cyan);border-color:#B4FFF8;color:#062A27}
+.leute .on .sub{color:#0b4b45}
+.leute .anz{position:absolute;top:6px;right:6px;min-width:30px;height:30px;padding:0 6px;border-radius:99px;background:var(--gold);color:#2A1700;font-family:var(--font-display);font-size:18px;display:grid;place-items:center;box-shadow:0 2px 0 #6E4600}
+.leute .minus{position:absolute;top:3px;left:3px;width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.35);font-size:20px;font-weight:900;display:grid;place-items:center}
+.rest{display:inline-flex;align-items:center;gap:4px;padding:6px 12px;border-radius:99px;background:var(--pink);color:#fff;font-family:var(--font-display);font-size:18px}
+.rest.null{background:var(--mint);color:#06281A}
+.meinerg{margin-top:12px;border-radius:16px;padding:12px;text-align:center;background:linear-gradient(150deg,rgba(255,197,61,.18),rgba(255,62,165,.14));border:1.5px solid rgba(255,197,61,.45);font-weight:900}
+.meinerg b{font-family:var(--font-display);font-weight:400;font-size:30px;display:block}
+.weiterin{margin-top:10px;text-align:center;font-weight:900;color:var(--muted);font-size:13px}
+.spinner{display:inline-block;width:16px;height:16px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;animation:dreh .8s linear infinite;vertical-align:-3px}
+@keyframes dreh{to{transform:rotate(360deg)}}
+/* Trinkbefehl */
+#trink{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;background:radial-gradient(circle at 50% 40%,rgba(255,178,31,.5),rgba(18,5,31,.94) 65%);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+#trink[hidden]{display:none}
+#trink.ohne{background:radial-gradient(circle at 50% 40%,rgba(138,59,255,.6),rgba(18,5,31,.94) 65%)}
+.tk{width:100%;max-width:380px;text-align:center;animation:kkIn .55s cubic-bezier(.2,1.6,.4,1)}
+.tk .em{font-size:96px;line-height:1;animation:wackel 1s ease-in-out infinite}
+@keyframes wackel{25%{transform:rotate(-10deg)}75%{transform:rotate(10deg)}}
+.tk h2{font-family:var(--font-display);font-weight:400;font-size:52px;margin:6px 0 2px;line-height:1;color:#fff;text-shadow:0 5px 0 rgba(0,0,0,.35)}
+.tk .gr{display:grid;gap:6px;margin-top:14px}
+.tk .gr div{background:rgba(0,0,0,.3);border-radius:14px;padding:8px 12px;font-weight:800;font-size:14px;display:flex;align-items:center;gap:8px;text-align:left}
+.tk .gr .av{width:30px;height:30px}
+.tk .ehrlich{margin-top:12px;font-size:12px;color:rgba(255,255,255,.75);font-weight:800}
+/* Ergebnis */
+.podest{display:flex;align-items:flex-end;justify-content:center;gap:8px;margin-top:18px}
+.podest>div{flex:1;max-width:120px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.podest .av{width:58px;height:58px;border:3px solid #fff}
+.podest .p1 .av{width:78px;height:78px;border-color:var(--gold);box-shadow:0 0 24px rgba(255,197,61,.6)}
+.podest .nm{font-weight:900;font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.podest .sock{width:100%;border-radius:12px 12px 0 0;display:grid;place-items:center;font-family:var(--font-display);font-size:28px;color:#2A1700}
+.podest .p1 .sock{height:96px;background:linear-gradient(#FFE27A,#FFB21F)}
+.podest .p2 .sock{height:70px;background:linear-gradient(#EEF2FF,#B9C3DD)}
+.podest .p3 .sock{height:52px;background:linear-gradient(#FFC59A,#D9824A)}
+.podest .wert{font-size:12px;font-weight:900;color:var(--muted)}
+.ehr{display:grid;gap:8px;margin-top:8px}
+.ehr .row{gap:10px}
+.ehr .em{font-size:30px;flex:none;width:40px;text-align:center}
+.ehr .mid{flex:1;min-width:0}
+.ehr .t1{font-weight:900}
+.ehr .t2{font-size:12.5px;color:var(--muted);font-weight:800}
+.tab{width:100%;border-collapse:collapse;margin-top:8px;font-size:13.5px;font-weight:800;font-variant-numeric:tabular-nums;table-layout:fixed}
+.tab th{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;text-align:right;padding:4px 6px;font-weight:900;white-space:nowrap}
+.tab th:first-child,.tab td:first-child{text-align:left}
+.tab th:nth-child(2){width:64px}.tab th:nth-child(n+3){width:36px}
+.tab td{padding:7px 6px;border-top:1px solid var(--line);text-align:right}
+.tab td .nmz{display:flex;align-items:center;gap:6px;min-width:0}
+.tab td .nmz b{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tab td .av{width:26px;height:26px}
+.tab tr.ich td{color:var(--gold)}
+.tablegende{margin-top:8px;font-size:12px;font-weight:800;color:var(--muted);line-height:1.4}
+.lohn{margin-top:14px;text-align:center;font-family:var(--font-display);font-size:22px;color:var(--gold)}
+.lohn small{display:block;font-family:var(--font-body);font-size:12px;color:var(--muted);font-weight:800}
+.log{max-height:34svh;overflow:auto;display:grid;gap:4px;margin-top:8px;text-align:left}
+.log div{font-size:12.5px;font-weight:800;background:var(--bg2);border-radius:10px;padding:6px 9px;line-height:1.35}
+@media (max-width:370px){.meine span{padding:4px 6px;font-size:12.5px}.meine .chips{font-size:14px}.gb{width:40px;height:40px}.uhrbox{min-width:50px}.codebox b{font-size:46px}}
+@media (prefers-reduced-motion:reduce){#spielen,.meine .gut,.tk .em,.marq i{animation:none}.kk,.tk{animation:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="top" id="top"></header>
+  <main id="view"></main>
+</div>
+<div id="spiel" hidden></div>
+<div id="trink" hidden role="alertdialog" aria-live="assertive"></div>
+<div id="fx" aria-hidden="true"></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="ovl-root"></div>
+
+<script src="../shared/core.js"></script>
+<script src="../shared/firebase.js"></script>
+<script src="../shared/games.js"></script>
+<script src="karte.js"></script>
+<script src="logik.js"></script>
+<script src="spiele/register.js"></script>
+<script src="spiele/automat.js"></script>
+<script src="spiele/blackjack.js"></script>
+<script src="spiele/roulette.js"></script>
+<script src="spiele/kugelfall.js"></script>
+<script src="leiter.js"></script>
+<script src="toene.js"></script>
+<script src="steuerung.js"></script>
+<script src="grafik.js"></script>
+<script src="demo-db.js"></script>
+<script>
+/* ==========================================================================
+   SPIELLOGIK DER SEITE
+   1. Grundwerte      2. Statistik       3. Ton, Wachhalten
+   4. Raum            5. Spielleitung    6. Eingaben & Chips am Handy
+   7. Casino-Ansicht  8. Laufen & Platte 9. Ereignisse, Karten, Trinkbefehle
+   10. Abrechnung     11. Ansichten      12. Aktionen (Knöpfe)   13. Start
+   ========================================================================== */
+'use strict';
+const L=CCLogik,KA=CCKarte,SP=CCSpiele,CL=CCLeiter,TN=CCToene;
+const K=L.KONST;
+
+/* ---------- 1. Grundwerte ---------- */
+const GAME_ID='casinoclash';
+const Q=new URLSearchParams(location.search);
+const DEMO=Q.has('demo');
+const SCHNELL=Q.has('schnell');            // Testen: 45-s-Runden
+const KEY=k=>(DEMO?'cc_demo_':'cc_')+k;
+const AB18_KEY='cc_ab18';
+const PFAD=`partien/${GAME_ID}/liste`;
+const STAND_PFAD=`spielstand/${GAME_ID}/spieler`;
+const MAX_SPIELER=10,MIN_SPIELER=2;
+const TAKT_MS=450;                         // so oft prüft jedes Handy Leitung/Senden
+const SENDE_ABSTAND=2000;                  // höchstens so oft schreibt ein Handy (Laufen, Züge)
+const SENDE_EILIG=700;                     // … bei Schlucken (verteilen, Züge mit Extras)
+const EINST_STD={runden:K.RUNDEN_STANDARD,haerte:'normal',ohneAlkohol:false};
+const BOTS=['Kai','Lena','Tom','Mia','Ben','Sophie','Jonas','Lea','Finn','Emma','Luca','Nele'];
+const MEDAILLE=['🥇','🥈','🥉'];
+const SPIEL_KNOPF={automat:['🎰','Spielen'],blackjack:['🃏','Hinsetzen'],roulette:['🎡','Setzen'],kugelfall:['🔻','Spielen']};
+const GRUND={platz:'🏆 Rundenplatz',bonus:'💰 Gewinn-Bonus',verlierer:'📉 größter Verlierer der Runde',jackpot:'🎰 Jackpot',blackjack:'🃏 Blackjack',
+ volltreffer:'🎯 Roulette-Volltreffer',gross:'🔻 Kugelfall-Volltreffer',null:'0️⃣ Kugel auf Null',pleite:'💸 Pleite',verteilt:''};
+const EHRUNG={highroller:['💎','Highroller','größter Einzelgewinn',w=>chips(w)+' Chips'],jackpotjaeger:['🎰','Jackpot-Jäger','die meisten Jackpots',w=>w+'×'],
+ pechvogel:['🐦','Pechvogel','am öftesten pleite',w=>w+'×'],wirt:['🍻','Wirt des Abends','die meisten Schlucke verteilt',w=>w],
+ durstig:['🍺','Durstigster Gast','am meisten getrunken',w=>w],zocker:['🎲','Zocker','die meisten Chips eingesetzt',w=>chips(w)]};
+
+const Z={online:false,fs:null,uid:null,me:null,stand:null,profiles:{},onlineIds:new Set(),view:{name:'loading'},
+ R:null,ref:null,unsub:[],akt:{},leiterAbo:null,busy:false,tick:null,scrollKey:'',myGames:{},invites:{},pres:null,wachSoll:false,
+ mem:CL.neuerSpeicher(),leiterFuer:null,letzterTakt:0,versatz:0,versatzProben:[],
+ G:null,J:null,gFuer:null,evGespielt:0,befGesehen:0,trinkListe:[],
+ liste:[],nZaehler:0,gesendetAt:0,gesendetLage:null,einsatzOffen:0,
+ pos:null,vel:{x:0,y:0},nahe:null,platte:null,station:null,
+ vt:{key:'',an:{}},blatt:null,barHTML:'',blattHTML:'',karteT:0,tickerT:0,phaseAlt:'',endeGezeigt:null,erg:null,uhrSek:-1};
+const DB=()=>Z.fs;
+const FV=()=>DEMO?DemoDB.FieldValue:firebase.firestore.FieldValue;
+const neuId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const chips=n=>L.chipsText(n);
+const vorz=n=>(n>0?'+':n<0?'−':'±')+L.chipsText(Math.abs(n));
+const wort=(n,ohne)=>ohne?(n===1?'1 Strafpunkt':n+' Strafpunkte'):(n===1?'1 Schluck':n+' Schlucke');
+const jetztL=()=>Date.now()+Z.versatz;      // Uhr der Spielleitung
+
+/* ---------- 2. Statistik ---------- */
+const myName=()=>(Z.me&&Z.me.name)||'Du';
+const myAvatar=()=>(Z.me&&Z.me.avatar)||DEFAULT_AV;
+const muenzenGesamt=()=>((Z.me&&Z.me.muenzen)||0)+((Z.stand&&Z.stand.muenzen)||0);
+async function ladeStand(){
+ Z.stand={...CL.neuStand(),...LS.get(KEY('stand'),{})};
+ if(!Z.online||DEMO)return;
+ try{const s=await DB().doc(`${STAND_PFAD}/${Z.uid}`).get();if(s.exists){Z.stand={...CL.neuStand(),...s.data()};LS.set(KEY('stand'),Z.stand)}}catch(e){console.warn(e)}
+}
+async function speichereStand(){LS.set(KEY('stand'),Z.stand);if(!Z.online)return;try{await DB().doc(`${STAND_PFAD}/${Z.uid}`).set(Z.stand,{merge:true})}catch(e){console.warn(e)}}
+function verbuche(R){if(!Z.stand)return null;const v=CL.verbuchen(Z.stand,R,Z.uid);if(!v)return null;Z.stand=v.stand;speichereStand();return v.erg}
+/* Partien nachtragen, die man vor der Siegerehrung verlassen hat (letzte 3 Tage). */
+function nachtragen(spiele){
+ if(!Z.stand)return;let n=0,pts=0,coins=0;
+ for(const r of Object.values(spiele||{})){
+  if(r.status!=='fertig'||Date.now()-(r.updatedAt||0)>3*864e5)continue;
+  if(Z.R&&Z.R.id===r.id)continue;   // die offene Partie verbucht endePruefen() selbst (mit Siegerehrung)
+  const e=verbuche(r);if(e){n++;pts+=e.pts;coins+=e.coins}
+ }
+ if(n)toast(n===1?`🎰 Casino-Abend nachgetragen: +${pts} ⭐ · +${coins} 🪙`:`🎰 ${n} Casino-Abende nachgetragen: +${pts} ⭐ · +${coins} 🪙`,{ms:5000});
+}
+
+/* ---------- 3. Ton, Wachhalten ----------
+   Alle Töne kommen aus toene.js (CCToene, erzeugt mit WebAudio). Hier nur an/aus merken. */
+const tonAn=()=>LS.get(KEY('ton'),true);
+const musikAn=()=>LS.get(KEY('musik'),true);
+function tonStellen(){try{TN.stumm(!tonAn());TN.musikStumm(!musikAn())}catch(e){}}
+function ton(n,w){if(!tonAn())return;try{TN.spielen(n,w)}catch(e){}}
+let WL=null;
+async function wach(an){Z.wachSoll=an;try{if(an&&!WL&&navigator.wakeLock&&document.visibilityState==='visible'){WL=await navigator.wakeLock.request('screen');WL.addEventListener('release',()=>{WL=null})}else if(!an&&WL){const w=WL;WL=null;await w.release()}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Z.wachSoll)wach(true)});
+
+/* ---------- 4. Raum ---------- */
+const infoVon=u=>((Z.R&&Z.R.info)||{})[u]||(Z.R&&Z.R.spiel&&Z.R.spiel.spieler[u])||{};
+const nameVon=u=>u?(infoVon(u).name||'?'):'das Casino';
+const avHTML=inf=>`<span class="av">${avatarSVG((inf||{}).avatar)}</span>`;
+const avVon=u=>avHTML(infoVon(u));
+function holeProfil(){openOverlay(`<h3>Erst ein Charakter</h3><p>Leg im Hub deinen Charakter an – dann kannst du mit Freunden ins Casino.</p><div class="acts"><a class="btn block" href="../">Zum Hub</a><button class="btn ghost block" data-a="closeOvl">Später</button></div>`)}
+function ab18(dann){
+ if(LS.get(AB18_KEY,false)){dann();return}
+ Z.ab18Dann=dann;
+ openOverlay(`<h3>🔞 Ab 18</h3><p>Casinoclash ist ein Trinkspiel. Gespielt wird nur mit Spielgeld – kein echtes Geld, nichts zu kaufen. Trinkt verantwortungsvoll und nur, wer will.</p><p style="font-size:13px">Lieber ohne Alkohol? Im Warteraum „Ohne Alkohol“ einschalten – dann gibt es Strafpunkte statt Schlucke.</p><div class="acts"><button class="btn coral block" data-a="ab18Ok">Ich bin 18+ – Casino!</button><button class="btn ghost block" data-a="closeOvl">Abbrechen</button></div>`);
+}
+function raumDaten(gaeste,einst){
+ const id=neuId()+neuId();
+ return{id,host:Z.uid,leiter:Z.uid,leiterSeit:0,players:[Z.uid],info:{[Z.uid]:{name:myName(),avatar:myAvatar()}},invited:gaeste||[],status:'lobby',
+  code:CL.raumCode(),weg:[],createdAt:Date.now(),updatedAt:Date.now(),winner:null,einst:{...EINST_STD,...(einst||{})},spiel:null,nochmal:null};
+}
+async function raumAnlegen(gaeste,einst,bots){
+ if(!Z.online){toast('Dafür brauchst du Internet.');return null}
+ if(!(Z.me&&Z.me.name)){holeProfil();return null}
+ const R=raumDaten(gaeste,einst);
+ try{await DB().doc(`${PFAD}/${R.id}`).set(R)}catch(e){console.error(e);toast(e.code==='permission-denied'?'Die Datenbank ist für Casinoclash noch nicht freigeschaltet.':'Raum konnte nicht angelegt werden.');return null}
+ oeffneRaum(R.id);
+ if(DEMO)botsHolen(R.id,bots==null?3:bots);
+ return R.id;
+}
+async function beitreten(id,uid,info){
+ uid=uid||Z.uid;const fremd=uid!==Z.uid;
+ if(!Z.online){toast('Dafür brauchst du Internet.');return false}
+ if(!fremd&&!(Z.me&&Z.me.name)){holeProfil();return false}
+ const ref=DB().doc(`${PFAD}/${id}`);
+ try{await DB().runTransaction(async tx=>{const s=await tx.get(ref);if(!s.exists)throw new Error('weg');const d=s.data();
+  if(d.players.includes(uid))return;
+  if(d.status!=='lobby')throw new Error('laeuft');if(d.players.length>=MAX_SPIELER)throw new Error('voll');
+  tx.update(ref,{players:[...d.players,uid],[`info.${uid}`]:info||{name:myName(),avatar:myAvatar()},updatedAt:Date.now()})});
+  if(!fremd)oeffneRaum(id);return true;
+ }catch(e){if(!fremd){console.error(e);toast({weg:'Dieses Casino gibt es nicht mehr.',laeuft:'Die Runde läuft schon – beim nächsten Mal!',voll:'Das Casino ist voll (10 Leute).'}[e.message]||'Beitreten hat nicht geklappt.')}return false}
+}
+async function mitCode(code){
+ code=String(code||'').toUpperCase().replace(/[^A-Z]/g,'');if(code.length!==4){toast('Der Code hat 4 Buchstaben.');return}
+ if(!Z.online){toast('Dafür brauchst du Internet.');return}
+ try{const s=await DB().collection(PFAD).where('code','==',code).get();
+  const l=s.docs.map(d=>({...d.data(),id:d.id})).filter(r=>r.status==='lobby'||(r.status==='laeuft'&&r.players.includes(Z.uid))).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  if(!l.length){toast(`Kein offenes Casino mit Code ${code}.`);return}
+  if(l[0].players.includes(Z.uid)){oeffneRaum(l[0].id);return}
+  beitreten(l[0].id);
+ }catch(e){console.warn(e);toast('Suchen hat nicht geklappt.')}
+}
+async function botsHolen(id,n){
+ const R=Z.R&&Z.R.id===id?Z.R:null;const vergeben=new Set(Object.values((R&&R.info)||{}).map(i=>i.name));
+ for(let i=0;i<n;i++){
+  const frei=BOTS.filter(b=>!vergeben.has(b));const name=frei.length?pick(frei):'Bot '+(i+1);vergeben.add(name);
+  await sleep(160);const ok=await beitreten(id,'bot-'+neuId(),{name,avatar:randomAvatar()});if(!ok)break;
+ }
+}
+function oeffneRaum(id){
+ verlasseRaum(true);
+ Z.ref=DB().doc(`${PFAD}/${id}`);Z.R=null;Z.akt={};Z.liste=[];Z.einsatzOffen=0;Z.endeGezeigt=null;Z.erg=null;Z.versatzProben=[];Z.versatz=0;
+ go({name:'raum'});
+ Z.unsub.push(Z.ref.onSnapshot(s=>{if(!s.exists){toast('Das Casino wurde geschlossen.');verlasseRaum();return}const alt=Z.R;Z.R={...s.data(),id:s.id};nachRaumUpdate(alt)},e=>{console.error(e);toast('Verbindung zum Casino verloren.')}));
+ /* Eigene offene Eingaben nach dem Neuladen zurückholen (noch nicht verarbeitete Züge gehen nicht verloren). */
+ Z.ref.collection('aktionen').doc(Z.uid).get().then(s=>{if(!s.exists)return;const d=s.data();const v=((Z.R&&Z.R.verarbeitet)||{})[Z.uid]||0;
+  const offen=(d.l||[]).filter(x=>x.n>v&&!Z.liste.some(y=>y.n===x.n));if(offen.length){Z.liste=offen.concat(Z.liste).sort((a,b)=>a.n-b.n)}Z.nZaehler=Math.max(Z.nZaehler,...(d.l||[]).map(x=>x.n),0)}).catch(()=>{});
+ clearInterval(Z.tick);Z.tick=setInterval(takt,TAKT_MS);
+}
+function verlasseRaum(still){
+ Z.unsub.forEach(u=>{try{u()}catch(e){}});Z.unsub=[];leiterAbosStoppen();clearInterval(Z.tick);Z.ref=null;Z.R=null;
+ spielAbbauen();wach(false);
+ if(!still)go({name:'menu'});
+}
+function nachRaumUpdate(alt){
+ const R=Z.R;
+ if(R.status==='abgebrochen'){toast('Das Casino wurde geschlossen.');verlasseRaum();return}
+ if(R.status==='lobby'){if(Z.view.name!=='raum')go({name:'raum'});else render();return}
+ /* Uhr der Leitung angleichen (größte Probe der letzten 10 – Netzlaufzeit macht Proben nur kleiner) */
+ if(R.leiterZeit&&(!alt||alt.leiterZeit!==R.leiterZeit)){
+  if(alt&&alt.leiter!==R.leiter)Z.versatzProben=[];
+  if(R.leiter===Z.uid)Z.versatz=0;
+  else{Z.versatzProben.push(R.leiterZeit-Date.now());if(Z.versatzProben.length>10)Z.versatzProben.shift();Z.versatz=Math.max(...Z.versatzProben)}
+ }
+ wach(R.status==='laeuft');
+ /* bestätigte Eingaben aus der eigenen Liste streichen */
+ const v=(R.verarbeitet||{})[Z.uid]||0;Z.liste=Z.liste.filter(x=>x.n>v);
+ const f=(R.fehler||{})[Z.uid];if(f&&f.n!==Z.fehlerGezeigt&&f.n<=v){Z.fehlerGezeigt=f.n;toast('⚠️ '+f.text)}
+ if(Z.view.name==='ende'){render();return}
+ if(Z.view.name!=='spiel')go({name:'spiel'});else zeichneSpiel();
+}
+async function raumVerlassen(){
+ closeOverlay();const R=Z.R;if(!R){verlasseRaum();return}
+ try{
+  if(R.status==='lobby'){const echte=R.players.filter(p=>p!==Z.uid&&!CL.istBot(p));
+   if(!echte.length)await Z.ref.update({status:'abgebrochen',updatedAt:Date.now()});
+   else{const host=R.host===Z.uid?echte[0]:R.host;await Z.ref.update({players:FV().arrayRemove(Z.uid),host,leiter:host,updatedAt:Date.now()})}}
+  else if(R.status==='laeuft')await Z.ref.update({weg:FV().arrayUnion(Z.uid),updatedAt:Date.now()});
+ }catch(e){console.warn(e)}
+ verlasseRaum();
+}
+const quoten=()=>{const q={};for(const d of SP.liste())q[d.id]=d.maxQuote||K.MAX_QUOTE_STD;return q};
+async function starten(){
+ const R=Z.R;if(!R||R.host!==Z.uid||R.status!=='lobby')return;
+ if(R.players.length<MIN_SPIELER){toast('Mindestens 2 Leute.');return}
+ const patch=CL.startPatch(R,{jetzt:Date.now(),seed:Math.floor(Math.random()*2147483647),quoten:quoten(),zeiten:SCHNELL?{runde:45000,abrechnung:12000}:null});
+ patch.leiter=Z.uid;
+ try{await DB().runTransaction(async tx=>{const s=await tx.get(Z.ref);const d=s.exists?s.data():null;if(!d||d.status!=='lobby'||d.host!==Z.uid)throw new Error('nicht');tx.update(Z.ref,patch)})}
+ catch(e){console.error(e);toast('Starten hat nicht geklappt.')}
+}
+async function nochmal(){
+ const R=Z.R;if(!R)return;
+ if(R.nochmal){const id=R.nochmal;verlasseRaum(true);if(!(await beitreten(id)))go({name:'menu'});return}
+ const andere=R.players.filter(p=>p!==Z.uid&&!CL.istBot(p)&&!(R.weg||[]).includes(p));const bots=R.players.filter(CL.istBot).length;
+ const altRef=Z.ref;
+ const id=await raumAnlegen(andere,R.einst,DEMO?bots:0);
+ if(id)try{await altRef.update({nochmal:id,updatedAt:Date.now()})}catch(e){}
+}
+
+/* ---------- 5. Spielleitung ----------
+   Jedes Handy prüft im Takt, ob es die Leitung übernehmen muss. Die Leitung liest
+   aktionen/{uid} und ruft CCLeiter.leiten (Eingaben, Bots, Figuren, Phasen). */
+function leiterAbosStarten(){
+ if(Z.leiterAbo||!Z.ref)return;
+ Z.leiterAbo=Z.ref.collection('aktionen').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());Z.akt=m},e=>console.warn(e));
+}
+function leiterAbosStoppen(){if(Z.leiterAbo){try{Z.leiterAbo()}catch(e){}Z.leiterAbo=null}Z.akt={}}
+async function takt(){
+ const R=Z.R;if(!R||!Z.ref||R.status!=='laeuft')return;
+ sendenPruefen();
+ if(Z.busy||!R.players.includes(Z.uid)||(R.weg||[]).includes(Z.uid))return;
+ const jetzt=Date.now();
+ if(CL.neuerLeiter(R,jetzt)===Z.uid){Z.busy=true;try{await CL.uebernehmen(DB(),Z.ref,Z.uid,jetzt)}catch(e){console.warn(e)}Z.busy=false;return}
+ if(R.leiter!==Z.uid){leiterAbosStoppen();Z.leiterFuer=null;return}
+ if(Z.leiterFuer!==R.id){Z.leiterFuer=R.id;Z.mem=CL.neuerSpeicher();Z.letzterTakt=jetzt}
+ leiterAbosStarten();
+ /* eigene Liste direkt mitgeben – spart beim Leiter-Handy den Umweg über die Datenbank */
+ const akt={...Z.akt,[Z.uid]:{l:Z.liste.slice(),lage:lageJetzt(),at:Z.lageAt||0}};
+ const dt=Math.min(1,(jetzt-Z.letzterTakt)/1000);Z.letzterTakt=jetzt;
+ Z.busy=true;
+ try{await CL.leiten(DB(),Z.ref,R,akt,jetzt,{ich:Z.uid,mem:Z.mem,dt,bots:DEMO?R.players.filter(CL.istBot):[]})}catch(e){console.warn(e)}
+ Z.busy=false;
+}
+
+/* ---------- 6. Eingaben & Chips am Handy ----------
+   Z.liste = Eingaben, die die Leitung noch nicht bestätigt hat ({n, e}). Gesendet wird
+   die ganze Liste plus die Lage der Figur – höchstens alle 2 s (bei Schlucken 0,7 s). */
+function eingeben(e){
+ Z.nZaehler=Math.max(Date.now(),Z.nZaehler+1);
+ Z.liste.push({n:Z.nZaehler,e});
+ if(e.art==='verteilen'||(e.extra&&Object.keys(e.extra).some(k=>e.extra[k]===true)))Z.eilig=true;
+ Z.datenNeu=true;renderBar();
+ sendenPruefen();
+}
+function lageJetzt(){
+ const p=Z.pos||{x:0,y:0};
+ return{x:Math.round(p.x*100)/100,y:Math.round(p.y*100)/100,vx:Math.round(Z.vel.x*100)/100,vy:Math.round(Z.vel.y*100)/100,tun:Z.station?Z.station.id:''};
+}
+function lageAnders(a,b){if(!a||!b)return true;return Math.abs(a.x-b.x)>.08||Math.abs(a.y-b.y)>.08||Math.abs(a.vx-b.vx)>.3||Math.abs(a.vy-b.vy)>.3||a.tun!==b.tun}
+function sendenPruefen(){
+ const R=Z.R;if(!R||!Z.ref||R.status!=='laeuft'||!R.spiel||!R.spiel.spieler[Z.uid])return;
+ const lage=lageJetzt();const lageNeu=lageAnders(lage,Z.gesendetLage);
+ if(lageNeu)Z.lageAt=Date.now();
+ if(R.leiter===Z.uid){Z.gesendetLage=lage;Z.datenNeu=false;Z.eilig=false;return}   // die Leitung nimmt die eigene Liste direkt (takt)
+ if(!Z.datenNeu&&!lageNeu)return;
+ const seit=Date.now()-Z.gesendetAt;
+ if(seit<(Z.eilig?SENDE_EILIG:SENDE_ABSTAND))return;
+ Z.gesendetAt=Date.now();Z.gesendetLage=lage;Z.datenNeu=false;Z.eilig=false;
+ Z.ref.collection('aktionen').doc(Z.uid).set({l:Z.liste.slice(-40),lage,at:Z.lageAt||Date.now()}).catch(x=>{console.warn(x);Z.datenNeu=true});
+}
+/* Chips, wie das Handy sie gerade sieht: Stand der Leitung + offene Züge − Einsätze im Spiel. */
+function offenNetto(nurRunde){
+ const S=Z.R&&Z.R.spiel;let n=0;
+ for(const x of Z.liste){const e=x.e;if(e.art!=='zug')continue;if(nurRunde&&S&&e.r!==S.runde)continue;n+=e.gewinn-e.einsatz}
+ return n;
+}
+function lokaleChips(){const S=Z.R&&Z.R.spiel;const p=S&&S.spieler[Z.uid];if(!p)return 0;return Math.max(0,p.chips+offenNetto(false)-Z.einsatzOffen)}
+function lokalerGewinn(){const S=Z.R&&Z.R.spiel;const p=S&&S.spieler[Z.uid];if(!p)return 0;const lauf=S.phase==='runde'||S.phase==='kasse';return p.gewinn+(lauf?offenNetto(true):0)}
+
+/* ---------- 7. Casino-Ansicht ----------
+   #spiel: Leiste oben (.gbar) · Halle (canvas, grafik.js, Joystick) · Platte (Casino-Spiel)
+   · Blatt (Abrechnung/Verteilen) · Karten in der Mitte (Rundenstart, Kassensturz). */
+function spielAbbauen(){
+ platteZu(true);
+ if(Z.J){try{Z.J.zerstoeren()}catch(e){}Z.J=null}
+ if(Z.G){try{Z.G.stopp()}catch(e){}Z.G=null}
+ try{TN.musik(false)}catch(e){}
+ Z.gFuer=null;trinkZu();
+ const sp=$('#spiel');sp.hidden=true;sp.innerHTML='';document.body.classList.remove('inspiel');Z.barHTML='';Z.blattHTML='';
+}
+function spielGeruest(){
+ $('#spiel').innerHTML=`<div class="gbar" id="gbar"></div>
+ <div class="halle" id="halle"><canvas id="cv" aria-label="Casino-Halle"></canvas><div id="joy"></div>
+  <button class="bk l" data-a="rangliste" aria-label="Rangliste">📊</button>
+  <div class="minik" id="minik" data-a="uebersicht" role="button" aria-label="Übersichtskarte"></div>
+  <div id="ticker" aria-live="polite"></div>
+  <div class="joyhinweis" id="joyhinw">🕹️ Daumen aufsetzen &amp; laufen</div>
+  <button id="spielen" data-a="spielen" hidden></button>
+  <div id="karte" hidden></div>
+  <div id="platte" role="dialog" aria-label="Casino-Spiel"><div id="pinhalt"></div></div>
+  <div id="blatt" hidden></div></div>`;
+}
+function grafikStarten(){
+ const R=Z.R,S=R.spiel;
+ Z.rand={oben:0,unten:0};   // grafik.js liest das jedes Bild: offene Platte verdeckt unten → Kamera hebt die Figur an
+ Z.G=CCGrafik.neu($('#cv'),{karte:KA.KARTE,tv:false,rand:Z.rand,proFrame:(dt)=>proFrame(dt)});
+ Z.G.setzeSpieler(R.players.filter(u=>S.spieler[u]).map(u=>({uid:u,name:S.spieler[u].name,avatar:S.spieler[u].avatar})),Z.uid);
+ try{Z.G.miniKarte($('#minik'))}catch(e){}
+ Z.J=CCSteuerung.joystick($('#joy'),{aendern(){const h=$('#joyhinw');if(h)h.remove()}});
+ const f=(R.fig||{})[Z.uid];Z.pos=f?{x:f.x,y:f.y}:{...KA.KARTE.start};Z.vel={x:0,y:0};
+ Z.G.ich({x:Z.pos.x,y:Z.pos.y,vx:0,vy:0});
+ Z.evGespielt=R.evN||0;
+ Z.befGesehen=Math.max(0,...(S.befehle||[]).map(b=>b.n));
+ Z.phaseAlt=S.phase+':'+S.runde;Z.gFuer=R.id;
+ figurenSetzen();
+}
+function zeichneSpiel(){
+ const R=Z.R;if(!R||!R.spiel)return;const S=R.spiel;
+ const sp=$('#spiel');
+ if(sp.hidden||Z.gFuer!==R.id){spielAbbauen();document.body.classList.add('inspiel');sp.hidden=false;spielGeruest();grafikStarten()}
+ else{
+  const pk=(R.ev||[]).filter(p=>p.n>Z.evGespielt).sort((a,b)=>a.n-b.n);
+  if(pk.length){const luecke=pk[0].n!==Z.evGespielt+1;for(const p of pk)for(const e of p.l)beiEreignis(e,luecke);Z.evGespielt=R.evN||pk[pk.length-1].n}
+  figurenSetzen();
+ }
+ const ph=S.phase+':'+S.runde;if(ph!==Z.phaseAlt){Z.phaseAlt=ph;phaseWechsel(S)}
+ renderBar();pruefeBefehle();blattZeichnen();
+ endePruefen();
+}
+/* Fremde Figuren aus R.fig an die Grafik geben (die rechnet weiter und zieht weich nach). */
+function figurenSetzen(){
+ const R=Z.R;if(!Z.G||!R)return;const jetzt=jetztL();
+ for(const [u,f] of Object.entries(R.fig||{}))if(u!==Z.uid&&f)Z.G.lage(u,f,jetzt);
+}
+function endePruefen(){
+ const R=Z.R;if(!R||R.status!=='fertig'||Z.endeGezeigt===R.id)return;
+ Z.endeGezeigt=R.id;
+ setTimeout(()=>{if(!Z.R||Z.R.id!==R.id)return;Z.erg=verbuche(Z.R);trinkZu();platteZu(true);
+  spielAbbauen();wach(false);go({name:'ende'});confetti(90);ton('jackpot')},2600);
+}
+function renderBar(){
+ const R=Z.R,S=R&&R.spiel;if(!S||!$('#gbar'))return;
+ const p=S.spieler[Z.uid];const ohne=S.ohneAlkohol;
+ if(p){const g=p.zuVerteilen||0;if(Z.gutAlt!=null&&g>Z.gutAlt){vib([40,60,40]);ton('muenzen')}Z.gutAlt=g}
+ const gw=lokalerGewinn();
+ const h=`<button class="gb" data-a="spielMenue" aria-label="Menü">☰</button>
+ <div class="uhrbox" id="uhrbox"><small>${S.phase==='einlass'?'Einlass':S.phase==='abrechnung'?'Pause':S.runde===S.runden&&S.runden>1?'💎 Runde':'Runde '+S.runde+'/'+S.runden}</small><b id="uhrzeit">–:––</b></div>
+ <div class="meine">${p?`<span class="chips" aria-label="Deine Chips">🟡 ${chips(lokaleChips())}</span>${S.phase==='runde'||S.phase==='kasse'?`<span class="${gw>0?'plus':gw<0?'minus':''}" aria-label="Gewinn dieser Runde">${vorz(gw)}</span>`:''}${p.zuVerteilen>0?`<span class="gut" data-a="verteilAuf" role="button" tabindex="0" aria-label="${p.zuVerteilen} zu verteilen">🎁${p.zuVerteilen}</span>`:`<span>${ohne?'📝':'🍺'}${p.getrunken}</span>`}`:'<span>👀 Zuschauer</span>'}</div>`;
+ if(h!==Z.barHTML){Z.barHTML=h;$('#gbar').innerHTML=h;uhr()}
+}
+/* Uhr oben, Lichter, Musik, Tick in den letzten Sekunden (alle 250 ms). */
+function uhr(){
+ const R=Z.R,S=R&&R.spiel;const el=$('#uhrzeit');if(!S||!el)return;
+ const rest=Math.max(0,(S.phaseBis||0)-jetztL());const s=Math.ceil(rest/1000);
+ el.textContent=S.phase==='ende'?'🏁':`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+ const knapp=S.phase==='runde'&&rest<K.SCHLUSS_MS;
+ const box=$('#uhrbox');if(box)box.classList.toggle('knapp',S.phase==='runde'&&rest<10000);
+ if(Z.G)try{Z.G.rundenLicht(S.phase==='runde'?(knapp?'schluss':'normal'):'pause')}catch(e){}
+ try{TN.musik(S.phase==='runde'&&musikAn(),{schnell:knapp})}catch(e){}
+ if(S.phase==='runde'&&s<=5&&s>0&&s!==Z.uhrSek){Z.uhrSek=s;ton('tick')}
+ const lauf=S.phase==='runde';
+ const sb=$('#spielen');
+ if(sb){const zeig=lauf&&!!Z.nahe&&!Z.platte&&!!S.spieler[Z.uid];if(sb.hidden===zeig)sb.hidden=!zeig;
+  if(zeig){const k=SPIEL_KNOPF[Z.nahe.spiel]||['🎲','Spielen'];const t=`${k[0]} ${k[1]}<small>${esc(Z.nahe.name||'')}</small>`;if(sb.dataset.t!==t){sb.dataset.t=t;sb.innerHTML=t}}}
+ if(Z.J)try{Z.J.aktiv(lauf&&!Z.platte&&!Z.blatt)}catch(e){}
+}
+setInterval(uhr,250);
+
+/* ---------- 8. Laufen & Platte ----------
+   proFrame kommt von grafik.js (jedes Bild): Joystick lesen, Figur bewegen, nächste Station. */
+function proFrame(dt){
+ const R=Z.R,S=R&&R.spiel;if(!S||!Z.pos)return;
+ const darf=S.phase==='runde'&&!Z.platte&&!Z.blatt&&S.spieler[Z.uid];
+ const r=darf&&Z.J?Z.J.richtung():{x:0,y:0};
+ if(r.x||r.y){const neu=KA.bewegen(Z.pos,r,dt);Z.vel={x:dt>0?(neu.x-Z.pos.x)/dt:0,y:dt>0?(neu.y-Z.pos.y)/dt:0};Z.pos=neu}
+ else Z.vel={x:0,y:0};
+ Z.G.ich({x:Z.pos.x,y:Z.pos.y,vx:Z.vel.x,vy:Z.vel.y});
+ const n=darf||Z.platte?KA.naheStation(Z.pos.x,Z.pos.y):null;
+ if(!Z.platte&&(n&&n.id)!==(Z.nahe&&Z.nahe.id)){Z.nahe=n;Z.G.markiere(n?n.id:null);if(n)vib(8);uhr()}
+}
+function platteAuf(st){
+ const S=Z.R&&Z.R.spiel;const def=st&&SP.hole(st.spiel);if(!S||!def||Z.platte)return;
+ if(S.phase!=='runde'){toast('Die Runde ist vorbei.');return}
+ Z.station=st;Z.pos={x:st.platz.x,y:st.platz.y};Z.vel={x:0,y:0};Z.G.markiere(st.id);
+ const el=$('#pinhalt');el.innerHTML='';
+ const opt={station:st,
+  chips:()=>lokaleChips(),
+  setzen(einsatz,info){
+   const S2=Z.R&&Z.R.spiel;if(!S2||S2.phase!=='runde'||jetztL()>S2.rundeInfo.ende)return null;
+   einsatz=Math.floor(einsatz);if(!(einsatz>0)||einsatz>lokaleChips())return null;
+   Z.einsatzOffen+=einsatz;const r=S2.runde;let fertig=false;renderBar();
+   return{fertig(gewinn,extra){if(fertig)return;fertig=true;Z.einsatzOffen=Math.max(0,Z.einsatzOffen-einsatz);
+    if(extra&&extra.zurueck){renderBar();return}   // Roulette: Wette vor der Drehung gelöscht → kein Spiel, nichts senden
+    gewinn=Math.max(0,Math.round(gewinn||0));const x={};for(const k of Object.keys(extra||{}))if(extra[k]===true||(k==='faktor'&&typeof extra[k]==='number'))x[k]=extra[k];
+    eingeben({art:'zug',spiel:st.spiel,station:st.id,einsatz,gewinn,extra:x,r});
+    zugRueckmeldung(st,einsatz,gewinn,x)}};
+  },
+  zufall:()=>Math.random(),jetzt:jetztL,runde:S.rundeInfo,
+  ton:(n,w)=>ton(n,w),vibrieren:m=>vib(m),schliessen:()=>platteZu()};
+ try{Z.platte=def.oeffnen(el,opt)||{}}catch(e){console.error(e);toast('Das Spiel hakt gerade.');Z.platte=null;Z.station=null;return}
+ $('#platte').classList.add('auf');if(Z.rand)Z.rand.unten=$('#platte').offsetHeight;Z.nahe=null;ton('klick');uhr();
+}
+function platteZu(still){
+ if(!Z.platte&&!Z.station)return;
+ /* erst abmelden, dann schließen – das Spiel ruft beim ✕ selbst opt.schliessen() auf (kein Doppelaufruf) */
+ const pl=Z.platte;Z.platte=null;Z.station=null;
+ try{pl&&pl.schliessen&&pl.schliessen()}catch(e){console.warn(e)}if(Z.rand)Z.rand.unten=0;const p=$('#platte');if(p)p.classList.remove('auf');
+ setTimeout(()=>{const el=$('#pinhalt');if(el&&!Z.platte)el.innerHTML=''},350);
+ if(!still)ton('klick');uhr();
+}
+/* Eigene Gewinne sofort zeigen (Blase, Effekt) – die anderen sehen es mit dem nächsten Paket. */
+function zugRueckmeldung(st,einsatz,gewinn,x){
+ const netto=gewinn-einsatz;if(!Z.G)return;
+ if(x.jackpot){Z.G.effekt('jackpot',st.id);confetti(60)}
+ else if(netto>=einsatz*5&&netto>=200)Z.G.effekt('grossgewinn',st.id);
+ else if(netto>0)Z.G.effekt('gewinn',st.id);
+ if(netto>0)Z.G.blase(Z.uid,'💰 '+vorz(netto),1800);
+}
+
+/* ---------- 9. Ereignisse, Karten, Trinkbefehle ---------- */
+function zeigeKarte(html,ms,farben){
+ const k=$('#karte');if(!k)return;clearTimeout(Z.karteT);
+ k.innerHTML=`<div class="kk" style="${farben?`--k1:${farben[0]};--k2:${farben[1]}`:''}" data-a="karteZu">${html}</div>`;k.hidden=false;
+ Z.karteT=setTimeout(()=>{const c=k.firstChild;if(c)c.classList.add('raus');Z.karteT=setTimeout(()=>{k.hidden=true;k.innerHTML=''},250)},Math.max(900,ms-250));
+}
+function ticker(t){if(!t)return;const el=$('#ticker');if(!el)return;clearTimeout(Z.tickerT);el.innerHTML=`<span>${esc(t)}</span>`;Z.tickerT=setTimeout(()=>{el.innerHTML=''},3400)}
+const grundText=g=>GRUND[g]||'';
+const figOrt=u=>{if(u===Z.uid&&Z.pos)return{x:Z.pos.x,y:Z.pos.y};const f=(Z.R&&Z.R.fig||{})[u];return f?{x:f.x,y:f.y}:null};
+/* Wird für jedes Ereignis eines neuen Pakets aufgerufen (still = Pakete verpasst, nur nachziehen). */
+function beiEreignis(e,still){
+ const R=Z.R;if(!R||!R.spiel)return;const S=R.spiel;const n=nameVon;const ich=Z.uid;
+ switch(e.art){
+  case'zug':if(e.uid!==ich&&!still&&Z.G){
+   if(e.netto>0&&e.netto>=100)Z.G.blase(e.uid,'💰 '+vorz(e.netto),1800);
+   if(e.station&&e.netto>=e.einsatz*5&&e.netto>=300&&!e.extra.jackpot)Z.G.effekt('grossgewinn',e.station)}
+   break;
+  case'jackpot':if(!still){if(e.uid!==ich){ticker(`🎰 JACKPOT für ${n(e.uid)}: ${chips(e.gewinn)} Chips!`);ton('jackpot');if(Z.G&&e.station)Z.G.effekt('jackpot',e.station)}}break;
+  case'guthaben':if(e.uid===ich&&!still){ticker(`🎁 +${e.anzahl} zum Verteilen · ${grundText(e.grund)}`)}break;
+  case'pleite':if(!still){const o=figOrt(e.uid);if(Z.G&&o)Z.G.effekt('pleite',o);ticker(e.uid===ich?`💸 Pleite! Notkredit über ${K.NOTKREDIT} Chips – wird am Ende abgezogen.`:`💸 ${n(e.uid)} ist pleite!`);if(e.uid===ich){ton('pleite');vib([120,60,120])}}break;
+  case'trink':
+   if(e.an===ich&&e.n>Z.befGesehen){Z.befGesehen=e.n;if(!still)trinkAuf(e)}
+   else if(e.an!==ich&&!still){ticker(`${S.ohneAlkohol?'📝':'🍺'} ${n(e.an)}: ${wort(e.anzahl,S.ohneAlkohol)}${e.von?' von '+n(e.von):''} ${grundText(e.grund)?'· '+grundText(e.grund):''}`);const o=figOrt(e.an);if(Z.G&&o)Z.G.effekt('trink',o)}
+   break;
+  case'wasserpause':if(!still&&e.uid===ich)toast('💧 Zeit für ein Glas Wasser!',{ms:4000});break;
+ }
+}
+/* Phasenwechsel: Karten in der Mitte, Platte schließen, Musik. */
+function phaseWechsel(S){
+ switch(S.phase){
+  case'runde':{
+   Z.vt={key:'',an:{}};blattZu();
+   const hr=S.runde===S.runden&&S.runden>1;
+   zeigeKarte(`<div class="ober">${hr?'💎 Highroller-Runde':'Runde '+S.runde+' von '+S.runden}</div><div class="em">🎰</div><h3>${hr?'Letzte Runde – Platz-Schlucke doppelt!':'Faites vos jeux!'}</h3><p>${Math.round((S.rundeInfo.ende-S.rundeInfo.start)/60000*10)/10} Minuten. Wer am meisten gewinnt, verteilt am meisten.</p>`,2600,hr?['#FFB21F','#8A3BFF']:null);
+   ton('rundeStart');vib([60,40,60]);break}
+  case'kasse':
+   platteZu(true);for(const d of SP.liste())try{d.rundenende&&d.rundenende()}catch(e){}
+   zeigeKarte(`<div class="em">🛑</div><h3>Rien ne va plus!</h3><p>Kassensturz – gleich wird abgerechnet.</p>`,2600,['#E5484D','#4A0E2A']);
+   ton('rundeEnde');vib([80,50,80]);break;
+  case'abrechnung':ton('muenzen');blattAuf('abrechnung');break;
+  case'ende':platteZu(true);break;
+ }
+}
+function trinkAuf(b){Z.trinkListe.push(b);vib([200,90,200]);ton('trink');trinkZeichnen()}
+function pruefeBefehle(){
+ const S=Z.R&&Z.R.spiel;if(!S)return;
+ for(const b of S.befehle||[])if(b.n>Z.befGesehen&&b.an===Z.uid)trinkAuf(b);
+ Z.befGesehen=Math.max(Z.befGesehen,...(S.befehle||[]).map(b=>b.n));
+}
+function trinkZeichnen(){
+ const el=$('#trink');const l=Z.trinkListe;if(!l.length){el.hidden=true;el.innerHTML='';return}
+ const S=Z.R&&Z.R.spiel;const ohne=!!(S&&S.ohneAlkohol)||l.some(b=>b.strafe);
+ const summe=l.reduce((a,b)=>a+(b.anzahl||0),0);
+ el.className=ohne?'ohne':'';
+ el.innerHTML=`<div class="tk"><div class="em">${ohne?'📝':'🍺'}</div><h2>${ohne?esc(wort(summe,true))+'!':'Trink '+summe+'!'}</h2>
+ <div class="gr">${l.map(b=>`<div>${b.von?avVon(b.von):'<span style="font-size:24px">🎰</span>'}<span>${b.anzahl} ${b.von?'von <b>'+esc(nameVon(b.von))+'</b>':'vom Casino'}${grundText(b.grund)?' · '+esc(grundText(b.grund)):''}</span></div>`).join('')}</div>
+ <button class="btn big ${ohne?'mint':'coral'}" data-a="trinkOk">${ohne?'✅ Erledigt':'🍻 Prost!'}</button>
+ <div class="ehrlich">Trink nur, was dir guttut – Wasser zählt auch.</div></div>`;
+ el.hidden=false;
+}
+function trinkZu(){Z.trinkListe=[];trinkZeichnen()}
+
+/* ---------- 10. Abrechnung & Verteilen ----------
+   Blatt von unten: in der Abrechnung (Rundenergebnis + eigenes Guthaben) oder jederzeit
+   über 🎁 oben (Guthaben verteilen, das Spiel läuft weiter). */
+function blattAuf(art){Z.blatt=art;Z.blattHTML='';blattZeichnen();uhr()}
+function blattZu(){Z.blatt=null;const b=$('#blatt');if(b){b.hidden=true;b.innerHTML=''}Z.blattHTML='';uhr()}
+function blattZeichnen(){
+ const b=$('#blatt');if(!b)return;const S=Z.R&&Z.R.spiel;
+ if(!Z.blatt||!S){if(!b.hidden){b.hidden=true;b.innerHTML=''}return}
+ if(Z.blatt==='abrechnung'&&S.phase!=='abrechnung'){blattZu();return}
+ let h='';
+ if(Z.blatt==='abrechnung')h=abrechnungHTML(S);
+ else{const p=S.spieler[Z.uid];const n=L.verteilBedarf(S,Z.uid);
+  if(!p||n<=0){if(Z.liste.some(x=>x.e.art==='verteilen'))h=`<div class="fk"><div class="tx"><div class="t1"><span class="spinner"></span> Wird verteilt …</div></div></div>`;else{blattZu();return}}
+  else h=verteilPanel(S,n,true)+`<button class="btn ghost block" style="margin-top:10px" data-a="blattZu">Später verteilen</button>`}
+ if(h!==Z.blattHTML){const st=b.scrollTop;b.innerHTML=h;Z.blattHTML=h;b.scrollTop=st}
+ b.hidden=false;
+}
+function abrechnungHTML(S){
+ const erg=S.rundenErgebnis||[];const ohne=S.ohneAlkohol;const ich=erg.find(x=>x.uid===Z.uid);
+ const sek=Math.max(0,Math.ceil((S.phaseBis-jetztL())/1000));
+ const naechste=S.runde>=S.runden?'Gleich: Siegerehrung':`Nächste Runde in <span data-bis="${S.phaseBis}" class="cd">${sek}</span> s`;
+ let h=`<div class="fk"><div class="tx"><div class="t1">💰 Runde ${S.runde} abgerechnet</div><div class="t2">${S.runde===S.runden&&S.runden>1?'💎 Highroller-Runde: Platz-Schlucke doppelt':'Platz 1/2/3 verteilen 4/2/1 · je 500 Gewinn +1'}</div></div></div>`;
+ h+=`<div class="rang">${erg.map(x=>`<div class="${x.uid===Z.uid?'ich':''}"><span class="pl">${MEDAILLE[x.platz-1]||x.platz+'.'}</span>${avVon(x.uid)}<span class="nm">${esc(nameVon(x.uid))}</span><span class="w ${x.gewinn>0?'plus':x.gewinn<0?'minus':''}">${vorz(x.gewinn)}</span><span class="s">${x.verteilen?'🎁'+x.verteilen:''}${x.trinken?' '+(ohne?'📝':'🍺')+x.trinken:''}</span></div>`).join('')}</div>`;
+ if(ich)h+=`<div class="meinerg">${ich.platz===1&&ich.gewinn>0?'🏆 Rundensieg!':'Deine Runde'}<b>${vorz(ich.gewinn)} Chips</b>${ich.verteilen?`🎁 +${ich.verteilen} zum Verteilen`:ich.trinken?`${esc(wort(ich.trinken,ohne))} für dich`:'Diesmal keine Schlucke'}</div>`;
+ const n=L.verteilBedarf(S,Z.uid);
+ if(n>0)h+=`<div style="margin-top:12px">${verteilPanel(S,n,true)}</div>`;
+ else if(Z.liste.some(x=>x.e.art==='verteilen'))h+=`<div class="weiterin"><span class="spinner"></span> Wird verteilt …</div>`;
+ h+=`<div class="weiterin">⏳ ${naechste}</div>`;
+ return h;
+}
+/* Schlucke verteilen: Karte antippen = +1, „−“ nimmt einen zurück. Locker: höchstens 2 je Person. */
+function verteilPanel(S,anz,teil){
+ const key='g:'+S.spieler[Z.uid].verteilt+':'+anz;
+ if(Z.vt.key!==key)Z.vt={key,an:{}};
+ const an=Z.vt.an;const summe=Object.values(an).reduce((a,b)=>a+b,0);const rest=anz-summe;
+ const max=(K.HAERTE[S.haerte]||{}).max||0;const ohne=S.ohneAlkohol;
+ const ziele=S.reihenfolge.filter(u=>u!==Z.uid&&S.spieler[u]);
+ return `<div class="fk"><div class="tx"><div class="t1">${ohne?'📝':'🍻'} Du darfst ${esc(wort(anz,ohne))} verteilen</div><div class="t2">Jederzeit, auch in Teilen – das Spiel läuft weiter${max?` · höchstens ${max} pro Person`:''}</div></div></div>
+ <div style="display:flex;align-items:center;gap:8px;margin-top:8px"><span class="rest${rest?'':' null'}">${rest?`Noch ${rest}`:'✓ Alle vergeben'}</span><span style="flex:1"></span><button class="btn small ghost" data-a="vtZufall">🎲 Zufällig</button><button class="btn small ghost" data-a="vtLeer" ${summe?'':'disabled'}>↺</button></div>
+ <div class="leute">${ziele.map(u=>{const k=an[u]||0;const voll=!rest||(max&&k>=max);return `<div class="${k?'on':''}" data-a="vtPlus" data-v="${esc(u)}" role="button" tabindex="0" aria-label="${esc(nameVon(u))} +1"${voll?' aria-disabled="true"':''}>${avVon(u)}<span class="nm">${esc(nameVon(u))}</span><span class="sub">${ohne?'📝':'🍺'} ${S.spieler[u].getrunken}</span>${k?`<span class="anz">${k}</span><button class="minus" data-a="vtMinus" data-v="${esc(u)}" aria-label="weniger">−</button>`:''}</div>`}).join('')}</div>
+ <button class="wbtn" data-a="verteilen" ${summe?'':'disabled'}>${ohne?'📝':'🍻'} ${summe&&rest?`${summe} verteilen, ${rest} aufheben`:'Verteilen!'}</button>`;
+}
+setInterval(()=>{document.querySelectorAll('.cd[data-bis]').forEach(c=>{c.textContent=String(Math.max(0,Math.ceil((+c.dataset.bis-jetztL())/1000)))})},500);
+
+/* ---------- 11. Ansichten ---------- */
+function presSteuern(){if(Z.pres)(Z.view.name==='menu'||Z.view.name==='raum'?Z.pres.resume():Z.pres.pause())}
+function go(v){Z.view=v;presSteuern();render()}
+function render(){
+ const n=Z.view.name;
+ if(n==='spiel'){zeichneSpiel();return}
+ renderTop();
+ const vw=$('#view');const keep={};vw.querySelectorAll('input[id]').forEach(i=>{keep[i.id]=i.value});const fokus=document.activeElement&&document.activeElement.id;const st=vw.scrollTop;
+ vw.innerHTML=(VIEWS[n]||VIEWS.menu)(Z.view);
+ for(const id in keep){const el=document.getElementById(id);if(el&&!el.value)el.value=keep[id]}
+ if(fokus){const el=document.getElementById(fokus);if(el&&el.tagName==='INPUT'){el.focus();try{el.setSelectionRange(el.value.length,el.value.length)}catch(e){}}}
+ const key=n+':'+(Z.R?Z.R.id:'');if(key===Z.scrollKey)vw.scrollTop=st;else{vw.scrollTop=0;Z.scrollKey=key}
+}
+function renderTop(){
+ $('#top').innerHTML=`<div class="top-l" style="display:flex;align-items:center;gap:10px"><a class="xbtn" href="../" aria-label="Zurück zu allen Spielen">‹</a><div class="logo">CASINO<span>CLASH</span></div></div>
+ <div class="top-r">${Z.stand?`<span class="chip">🪙 ${fmt(muenzenGesamt())}</span><span class="chip gold">⭐ ${fmt(Z.stand.punkte)}</span>`:''}</div>`;
+}
+function noticeHTML(){
+ if(DEMO)return `<div class="notice"><b>Testmodus.</b> Ohne Datenbank: Casino mit Bots, alles läuft im Browser. Nichts wird gespeichert.${SCHNELL?' Kurze Runden (45 s).':' Kurze Runden zum Testen: <a href="?demo&schnell" style="color:var(--sky)">?demo&amp;schnell</a>'}</div>`;
+ if(!Z.online)return `<div class="notice"><b>Offline.</b> Casinoclash braucht Internet.</div>`;
+ if(!(Z.me&&Z.me.name))return `<div class="notice"><b>Noch kein Charakter.</b> Leg ihn im Hub an. <a href="../" style="color:var(--sky)">Zum Hub</a></div>`;
+ return'';
+}
+function regelnHTML(){
+ return `<ul class="regeln">
+ <li>Jeder startet mit <b>1.000 Chips</b> 🟡 – nur Spielgeld, nichts zu kaufen.</li>
+ <li><b>Joystick</b>: Daumen unten aufsetzen und laufen. Vor einem Automaten oder Tisch erscheint <b>„Spielen“</b>.</li>
+ <li>🎰 Automaten · 🃏 Blackjack · 🎡 Roulette (ein Kessel für alle, dreht alle 30 s) · 🔻 Kugelfall</li>
+ <li>Jede Runde dauert <b>3 Minuten</b>. Danach Abrechnung: Platz 1/2/3 verteilen <b>4/2/1 Schlucke</b>, je 500 Chips Gewinn +1, der größte Verlierer trinkt 2.</li>
+ <li>Sofort-Schlucke: Jackpot 5 · Blackjack 1 · Roulette-Volltreffer 3 · Kugelfall ab 10× 2. Kugel auf 0 = selbst 1 trinken.</li>
+ <li><b>Pleite?</b> 2 trinken, dann Notkredit über 300 Chips (wird am Ende abgezogen).</li>
+ <li>Am Ende gewinnt, wer die meisten Chips hat (minus Kredit). Die letzte Runde ist die 💎 Highroller-Runde.</li></ul>`;
+}
+const VIEWS={
+loading(){return `<div class="empty" style="margin-top:40px"><div style="font-size:44px">🎰</div>Das Casino öffnet …</div>`},
+menu(){
+ const st=Z.stand||CL.neuStand();const ok18=LS.get(AB18_KEY,false);
+ const inv=Object.values(Z.invites).filter(r=>r.status==='lobby'&&!r.players.includes(Z.uid)&&Date.now()-(r.createdAt||0)<3600e3);
+ const lauf=Object.values(Z.myGames).filter(r=>(r.status==='lobby'||r.status==='laeuft')&&!(r.weg||[]).includes(Z.uid)).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+ return `<div class="hero"><div class="slot">🎰</div><div class="hero-logo">CASINO<span>CLASH</span></div><div class="marq">${'<i></i>'.repeat(9)}</div><div class="unter">Das Casino-Trinkspiel · 2–10 Leute · jeder am eigenen Handy</div></div>
+ ${noticeHTML()}
+ ${ok18?'':`<div class="ab18"><b>🔞 Trinkspiel ab 18.</b> Nur Spielgeld, kein echtes Geld. Trinkt verantwortungsvoll. <button class="btn small coral" style="margin-top:8px;width:100%" data-a="ab18Ok">Ich bin 18+ ✓</button></div>`}
+ ${inv.map(r=>{const h=r.info[r.host]||{};return `<div class="row" style="margin-top:12px;border-color:var(--gold)">${avHTML(h).replace('class="av"','class="av" style="width:42px;height:42px"')}<div class="mid" style="flex:1;min-width:0"><div class="t1">${esc(h.name)} lädt dich ins Casino ein!</div><div class="t2">Code ${esc(r.code||'')} · ${r.players.length} Leute</div></div><button class="btn small coral" data-a="beitreten" data-v="${esc(r.id)}">Rein da</button></div>`}).join('')}
+ ${lauf.map(r=>`<button class="row" style="margin-top:10px" data-a="oeffne" data-v="${esc(r.id)}"><span style="font-size:28px">${r.status==='lobby'?'🚪':'🎰'}</span><div class="mid" style="flex:1;min-width:0"><div class="t1">${r.status==='lobby'?'Casino wartet':'Runde läuft'} · ${r.players.length} Leute</div><div class="t2" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.players.map(p=>esc((r.info[p]||{}).name)).join(', ')}</div></div><span class="tag go">Weiter</span></button>`).join('')}
+ <div class="modes">
+  <button class="mode" style="--g1:#FFB21F;--g2:#B8186E;--sh:#5A0A35" data-a="neuesCasino" ${!Z.online?'disabled':''}><span class="big">🎰</span><div><h3>${DEMO?'Demo-Casino mit Bots':'Casino aufmachen'}</h3><p>${DEMO?'Du und 3 Bots (im Warteraum mehr dazu) – alles im Browser.':'Raum aufmachen, Code zeigen – jeder spielt am eigenen Handy.'}</p></div></button>
+ </div>
+ <form class="codeform" id="codeForm"><input id="codeIn" class="inp" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Casino-Code"><button class="btn" ${!Z.online?'disabled':''}>Beitreten</button></form>
+ <h2 class="sec">So geht’s</h2>
+ <div class="empty" style="text-align:left">${regelnHTML()}<div style="margin-top:8px"><b>Münzen:</b> live mit Freunden Sieger 5 🪙, alle anderen 1 🪙. Chips sind nie Münzen – und umgekehrt.</div></div>
+ <h2 class="sec">Deine Bilanz</h2>
+ <div class="stats"><div class="stat"><b>${st.siege}</b><span>Siege</span></div><div class="stat"><b>${st.spiele}</b><span>Abende</span></div><div class="stat"><b>${st.jackpots}</b><span>Jackpots</span></div><div class="stat"><b>${chips(st.besterGewinn||0)}</b><span>Bester Gewinn</span></div><div class="stat"><b>${st.schluckeVerteilt}</b><span>Verteilt</span></div><div class="stat"><b>${fmt(st.punkte)}</b><span>Punkte</span></div></div>
+ <div style="display:grid;gap:8px;margin-top:12px">
+  <button class="optrow" data-a="togTon">🔊 Ton <span class="tag${tonAn()?' go':''}">${tonAn()?'an':'aus'}</span></button>
+  <button class="optrow" data-a="togMusik">🎷 Musik <span class="tag${musikAn()?' go':''}">${musikAn()?'an':'aus'}</span></button>
+ </div>`;
+},
+raum(){
+ const R=Z.R;if(!R)return VIEWS.loading();
+ const url=`${location.origin}${location.pathname}#tisch-${R.id}`;const host=R.host===Z.uid;const n=R.players.length;const e={...EINST_STD,...(R.einst||{})};
+ const slots=[...R.players.map(p=>`<div class="pslot">${p===R.host?'<span class="kr">👑</span>':''}${host&&CL.istBot(p)?`<button class="weg" data-a="botRaus" data-v="${esc(p)}" aria-label="Bot entfernen">✕</button>`:''}${avHTML(R.info[p])}<span class="nm">${esc((R.info[p]||{}).name)}${CL.istBot(p)?' 🤖':''}</span></div>`),...Array(Math.max(0,5-n)).fill('<div class="pslot leer"><span class="av">?</span><span class="nm">frei</span></div>')];
+ const freunde=DEMO?[]:Object.entries(Z.profiles).filter(([id,p])=>id!==Z.uid&&p&&p.name&&!R.players.includes(id)).sort((a,b)=>(Z.onlineIds.has(b[0])?1:0)-(Z.onlineIds.has(a[0])?1:0)).slice(0,10);
+ const seg=(k,werte,lab)=>`<div class="seg">${werte.map(v=>`<button class="${e[k]===v?'on':''}" data-a="einst" data-k="${k}" data-v="${v}" ${host?'':'disabled'}>${lab(v)}</button>`).join('')}</div>`;
+ return `<div class="qtop"><button class="xbtn" data-a="verlassenFrage" aria-label="Verlassen">‹</button><div class="qlabel">🎰 Warteraum</div><button class="xbtn" data-a="regeln" aria-label="Regeln">📜</button></div>
+ <div class="codebox"><small>Code am Tisch</small><b>${esc(R.code||'????')}</b></div>
+ <div class="acts" style="grid-template-columns:1fr 1fr;margin-top:6px"><button class="btn small" data-a="teilen">🔗 Link teilen</button><a class="btn small mint" href="https://wa.me/?text=${encodeURIComponent(`${myName()} lädt dich zu Casinoclash ein! 🎰 Code ${R.code} – ${url}`)}" target="_blank" rel="noopener">💬 WhatsApp</a></div>
+ <h2 class="sec">Gäste <small>${n} / ${MAX_SPIELER}</small></h2><div class="pgrid">${slots.join('')}</div>
+ ${DEMO&&host?`<div class="acts" style="grid-template-columns:1fr 1fr;margin-top:12px"><button class="btn small ghost" data-a="botsDazu" data-v="1" ${n>=MAX_SPIELER?'disabled':''}>🤖 + 1 Bot</button><button class="btn small ghost" data-a="botsDazu" data-v="9" ${n>=MAX_SPIELER?'disabled':''}>🤖 Auffüllen (10)</button></div>`:''}
+ ${freunde.length&&host?`<h2 class="sec">Freunde einladen</h2><div class="list" style="display:grid;gap:8px">${freunde.map(([id,p])=>{const eing=(R.invited||[]).includes(id);return `<div class="row"><span class="av" style="width:42px;height:42px">${avatarSVG(p.avatar)}</span><div class="mid" style="flex:1;min-width:0"><div class="t1">${esc(p.name)}</div><div class="t2">${Z.onlineIds.has(id)?'🟢 online':'nicht online'}</div></div><button class="btn small${eing?' ghost':''}" data-a="einladen" data-v="${esc(id)}" ${eing?'disabled':''}>${eing?'Eingeladen':'Einladen'}</button></div>`}).join('')}</div>`:''}
+ <h2 class="sec">Einstellungen ${host?'':'<small>stellt der Gastgeber ein</small>'}</h2>
+ <div class="lbl" style="margin-top:4px">Runden à 3 Minuten</div>${seg('runden',K.RUNDEN,v=>`${v} <small style="opacity:.7">≈${Math.round(v*3.4)} min</small>`)}
+ <div class="lbl">Härte</div>${seg('haerte',['locker','normal','eskalation'],v=>(v==='locker'?'🧃 ':v==='normal'?'🍺 ':'🔥 ')+K.HAERTE[v].name)}
+ <div class="hinw" style="text-align:left">${{locker:'Halbe Schlucke, höchstens 2 auf einmal.',normal:'Schlucke wie in den Regeln.',eskalation:'Alle Schlucke ×1,5. Nur für Profis.'}[e.haerte]||''}</div>
+ <button class="optrow" data-a="einstTog" data-k="ohneAlkohol" ${host?'':'disabled'}><span>🧃 Ohne Alkohol<small>${e.ohneAlkohol?'Strafpunkte statt Schlucke':'normales Trinkspiel'}</small></span><span class="tag${e.ohneAlkohol?' go':''}">${e.ohneAlkohol?'an':'aus'}</span></button>
+ ${host?`<button class="btn big coral" style="margin-top:16px" data-a="starten" ${n<MIN_SPIELER?'disabled':''}>${n<MIN_SPIELER?'Noch mindestens 1 Person …':'🎰 Casino öffnen!'}</button>`:`<div class="empty" style="margin-top:16px">Warte, bis <b>${esc((R.info[R.host]||{}).name)}</b> öffnet …</div>`}
+ <p class="hinw">Wer startet, leitet das Spiel (rechnet und schreibt). Fällt das Handy aus, übernimmt automatisch jemand anderes.</p>`;
+},
+ende(){
+ const R=Z.R;const S=R&&R.spiel;if(!S)return VIEWS.menu();
+ const rl=L.rangliste(S);const ohne=S.ohneAlkohol;const top=[2,1,3].map(pl=>rl.find(x=>x.platz===pl)&&rl.filter(x=>x.platz===pl));
+ const sock=(arr,pl)=>arr?`<div class="p${pl}">${arr.slice(0,2).map(x=>avVon(x.uid)).join('')}<span class="nm">${esc(arr.map(x=>nameVon(x.uid)).join(' & '))}</span><span class="wert">🟡 ${chips(arr[0].vermoegen)}</span><div class="sock">${pl}</div></div>`:'<div></div>';
+ const ehr=L.ehrungen(S).filter(x=>x.uids&&x.uids.length&&EHRUNG[x.id]);
+ const erg=Z.erg;const sieg=S.sieger&&S.sieger!=='remis'?S.sieger:null;
+ return `<div class="hero" style="padding-top:8px"><div class="slot">${sieg===Z.uid?'👑':'🎰'}</div><div class="hero-logo" style="font-size:32px">${sieg?esc(nameVon(sieg))+' sprengt die Bank!':'Unentschieden!'}</div></div>
+ <div class="podest">${sock(top[0],2)}${sock(top[1],1)}${sock(top[2],3)}</div>
+ ${erg?`<div class="lohn">+${erg.pts} ⭐ · +${erg.coins} 🪙<small>${DEMO?'Testmodus – nur in der Demo gezählt':erg.sieg?'Sieg! Ab in den Hub damit.':'Danke fürs Mitzocken!'}</small></div>`:''}
+ ${ehr.length?`<h2 class="sec">Ehrungen</h2><div class="ehr">${ehr.map(x=>{const t=EHRUNG[x.id];return `<div class="row"><span class="em">${t[0]}</span><div class="mid"><div class="t1">${esc(t[1])}</div><div class="t2">${esc(x.uids.map(nameVon).join(', '))} · ${esc(t[2])} (${esc(String(t[3](x.wert)))})</div></div></div>`}).join('')}</div>`:''}
+ <h2 class="sec">Kassenbuch</h2>
+ <table class="tab"><tr><th>Spieler</th><th>🟡</th><th>💸</th><th>${ohne?'📝':'🍺'}</th><th>🎁</th></tr>
+ ${rl.map(x=>{const p=S.spieler[x.uid];return `<tr class="${x.uid===Z.uid?'ich':''}"><td><span class="nmz">${avVon(x.uid)}<b>${x.platz}. ${esc(nameVon(x.uid))}</b></span></td><td>${chips(x.vermoegen)}</td><td>${p.pleiten}</td><td>${p.getrunken}</td><td>${p.verteilt}</td></tr>`}).join('')}</table>
+ <div class="tablegende">🟡 Chips minus Kredit · 💸 Pleiten · ${ohne?'📝 Strafpunkte bekommen':'🍺 selbst getrunken'} · 🎁 an andere verteilt</div>
+ <div class="acts">${R.nochmal?`<button class="btn big coral" data-a="nochmal">🎰 Ins neue Casino</button>`:R.host===Z.uid?`<button class="btn big coral" data-a="nochmal">🔁 Nochmal!</button>`:`<div class="empty">Wartet auf <b>${esc(nameVon(R.host))}</b> für einen neuen Abend …</div>`}
+ <button class="btn ghost block" data-a="menue">Zum Menü</button></div>`;
+}
+};
+
+/* ---------- 12. Aktionen (Knöpfe) ---------- */
+function ranglisteZeigen(){
+ const S=Z.R&&Z.R.spiel;if(!S)return;const rl=L.rangliste(S);const ohne=S.ohneAlkohol;
+ openOverlay(`<h3>📊 Rangliste</h3><div class="rang" style="margin-top:6px">${rl.map(x=>{const p=S.spieler[x.uid];return `<div class="${x.uid===Z.uid?'ich':''}" style="background:var(--bg2)"><span class="pl">${MEDAILLE[x.platz-1]||x.platz+'.'}</span>${avVon(x.uid)}<span class="nm">${esc(nameVon(x.uid))}${(Z.R.weg||[]).includes(x.uid)?' 🚪':''}</span><span class="w">🟡 ${chips(x.vermoegen)}</span><span class="s">${ohne?'📝':'🍺'}${p.getrunken}</span></div>`}).join('')}</div>
+ <h3 style="font-size:20px;margin-top:16px">Verlauf</h3><div class="log">${(S.log||[]).slice().reverse().slice(0,25).map(l=>`<div>${esc(l.t)}</div>`).join('')||'<div>Noch nichts passiert.</div>'}</div>
+ <div class="acts"><button class="btn ghost block" data-a="closeOvl">Schließen</button></div>`);
+}
+const A={
+ closeOvl(){closeOverlay()},
+ ab18Ok(){LS.set(AB18_KEY,true);closeOverlay();const d=Z.ab18Dann;Z.ab18Dann=null;if(d)d();else render()},
+ neuesCasino(){ab18(()=>raumAnlegen([]))},
+ beitreten(e,el){ab18(()=>beitreten(el.dataset.v))},
+ oeffne(e,el){oeffneRaum(el.dataset.v)},
+ togTon(){LS.set(KEY('ton'),!tonAn());tonStellen();render()},
+ togMusik(){LS.set(KEY('musik'),!musikAn());tonStellen();render()},
+ regeln(){openOverlay(`<h3>📜 So geht’s</h3>${regelnHTML()}<div class="acts"><button class="btn ghost block" data-a="closeOvl">Alles klar</button></div>`)},
+ teilen(){const R=Z.R;if(!R)return;const url=`${location.origin}${location.pathname}#tisch-${R.id}`;const t=`Casinoclash! 🎰 Code ${R.code}`;
+  if(navigator.share)navigator.share({title:'Casinoclash',text:t,url}).catch(()=>{});else{try{navigator.clipboard.writeText(url);toast('Link kopiert!')}catch(e){toast(url)}}},
+ einladen(e,el){if(!Z.ref)return;Z.ref.update({invited:FV().arrayUnion(el.dataset.v),updatedAt:Date.now()}).catch(()=>toast('Einladen hat nicht geklappt.'))},
+ einst(e,el){const R=Z.R;if(!R||R.host!==Z.uid)return;const k=el.dataset.k;let v=el.dataset.v;if(k==='runden')v=+v;Z.ref.update({[`einst.${k}`]:v,updatedAt:Date.now()})},
+ einstTog(e,el){const R=Z.R;if(!R||R.host!==Z.uid)return;const k=el.dataset.k;const cur={...EINST_STD,...(R.einst||{})}[k];Z.ref.update({[`einst.${k}`]:!cur,updatedAt:Date.now()})},
+ botsDazu(e,el){const R=Z.R;if(!R)return;botsHolen(R.id,Math.min(+el.dataset.v,MAX_SPIELER-R.players.length))},
+ botRaus(e,el){const R=Z.R;if(!R||R.host!==Z.uid||R.status!=='lobby')return;Z.ref.update({players:FV().arrayRemove(el.dataset.v),updatedAt:Date.now()})},
+ starten(){starten()},
+ verlassenFrage(){openOverlay(`<h3>Casino verlassen?</h3><p>${Z.R&&Z.R.status==='laeuft'?'Die anderen spielen ohne dich weiter.':'Du kannst jederzeit mit dem Code wieder rein.'}</p><div class="acts"><button class="btn coral block" data-a="verlassen">Verlassen</button><button class="btn ghost block" data-a="closeOvl">Bleiben</button></div>`)},
+ verlassen(){raumVerlassen()},
+ menue(){verlasseRaum()},
+ nochmal(){nochmal()},
+ /* Spiel */
+ spielMenue(){openOverlay(`<h3>☰ Menü</h3><div style="display:grid;gap:8px">
+  <button class="optrow" data-a="togTonSpiel">🔊 Ton <span class="tag${tonAn()?' go':''}">${tonAn()?'an':'aus'}</span></button>
+  <button class="optrow" data-a="togMusikSpiel">🎷 Musik <span class="tag${musikAn()?' go':''}">${musikAn()?'an':'aus'}</span></button>
+  <button class="optrow" data-a="rangliste">📊 Rangliste &amp; Verlauf</button>
+  <button class="optrow" data-a="regeln">📜 Regeln</button>
+  <button class="optrow" data-a="verlassenFrage" style="color:#FF9AAE">🚪 Casino verlassen</button></div>
+  <div class="acts"><button class="btn ghost block" data-a="closeOvl">Weiterspielen</button></div>`)},
+ togTonSpiel(){LS.set(KEY('ton'),!tonAn());tonStellen();A.spielMenue()},
+ togMusikSpiel(){LS.set(KEY('musik'),!musikAn());tonStellen();A.spielMenue()},
+ rangliste(){ranglisteZeigen()},
+ uebersicht(){if(!Z.G)return;Z.uebersicht=!Z.uebersicht;try{Z.G.uebersicht(Z.uebersicht)}catch(e){}},
+ spielen(){if(Z.nahe)platteAuf(Z.nahe)},
+ aufstehen(){platteZu()},
+ karteZu(){const k=$('#karte');if(k){clearTimeout(Z.karteT);k.hidden=true;k.innerHTML=''}},
+ verteilAuf(){const S=Z.R&&Z.R.spiel;if(!S)return;if(S.phase==='abrechnung'){blattAuf('abrechnung');return}blattAuf('verteilen')},
+ blattZu(){blattZu()},
+ vtPlus(e,el,ev){if(ev.target.closest('.minus'))return;const S=Z.R.spiel;const u=el.dataset.v;const an=Z.vt.an;const anz=L.verteilBedarf(S,Z.uid);const summe=Object.values(an).reduce((a,b)=>a+b,0);const max=(K.HAERTE[S.haerte]||{}).max||0;
+  if(summe>=anz||(max&&(an[u]||0)>=max)){vib(10);return}an[u]=(an[u]||0)+1;ton('chip');vib(8);Z.blattHTML='';blattZeichnen()},
+ vtMinus(e,el){const an=Z.vt.an;const u=el.dataset.v;if(an[u]>1)an[u]--;else delete an[u];ton('klick');Z.blattHTML='';blattZeichnen()},
+ vtLeer(){Z.vt.an={};Z.blattHTML='';blattZeichnen()},
+ vtZufall(){const S=Z.R.spiel;const anz=L.verteilBedarf(S,Z.uid);const ziele=S.reihenfolge.filter(u=>u!==Z.uid&&S.spieler[u]);if(!ziele.length)return;const an=Z.vt.an;const max=(K.HAERTE[S.haerte]||{}).max||0;
+  let summe=Object.values(an).reduce((a,b)=>a+b,0);let sicher=0;while(summe<anz&&sicher++<500){const u=pick(ziele);if(max&&(an[u]||0)>=max)continue;an[u]=(an[u]||0)+1;summe++}ton('mischen');Z.blattHTML='';blattZeichnen()},
+ verteilen(){const an={};for(const [u,n] of Object.entries(Z.vt.an))if(n>0)an[u]=n;if(!Object.keys(an).length)return;ton('trink');vib(30);Z.vt={key:'',an:{}};eingeben({art:'verteilen',an});
+  if(Z.blatt==='verteilen')blattZu();else{Z.blattHTML='';blattZeichnen()}},
+ trinkOk(){Z.trinkListe=[];trinkZeichnen();vib(10)}
+};
+document.addEventListener('click',ev=>{
+ const el=ev.target.closest('[data-a]');if(!el)return;const a=el.dataset.a;if(!A[a])return;
+ if(el.disabled||el.getAttribute('aria-disabled')==='true'&&a!=='vtPlus')return;
+ if(a!=='vtPlus')ev.preventDefault();
+ A[a](ev,el,ev);
+});
+document.addEventListener('keydown',ev=>{if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches&&ev.target.matches('[role=button][data-a]')){ev.preventDefault();ev.target.click()}
+ /* Desktop: E = Spielen, Esc = Aufstehen */
+ if(Z.view.name==='spiel'&&!ev.target.matches('input')){if((ev.key==='e'||ev.key==='E')&&Z.nahe&&!Z.platte)A.spielen();else if(ev.key==='Escape'&&Z.platte)platteZu()}});
+document.addEventListener('submit',ev=>{if(ev.target.id==='codeForm'){ev.preventDefault();const v=$('#codeIn').value;ab18(()=>mitCode(v))}});
+
+/* ---------- 13. Start ---------- */
+async function boot(){
+ tonStellen();
+ const c=LS.get(DEMO?'hub_demo_profile':'ka_profile',null);Z.me=c&&c.name?c:null;render();
+ if(DEMO){Z.online=true;Z.fs=DemoDB.neu();Z.uid='ich';if(!Z.me)Z.me={name:'Du',avatar:DEFAULT_AV}}
+ else{
+  const fb=await HubFirebase.start();
+  if(fb){Z.online=true;Z.fs=fb.fs;Z.uid=fb.uid;
+   try{const s=await Z.fs.doc('profiles/'+Z.uid).get();if(s.exists&&s.data().name)Z.me={...(Z.me||{}),...s.data()}}catch(e){}
+   Z.fs.collection('profiles').onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]=d.data());Z.profiles=m;if(Z.view.name==='raum')render()},()=>{});
+   Z.pres=HubFirebase.presence(Z.fs,Z.uid,ids=>{Z.onlineIds=ids;if(Z.view.name==='raum')render()});presSteuern();
+  }
+ }
+ await ladeStand();
+ if(Z.online){
+  DB().collection(PFAD).where('players','array-contains',Z.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});Z.myGames=m;nachtragen(m);if(Z.view.name==='menu')render()},()=>{});
+  if(!DEMO)DB().collection(PFAD).where('invited','array-contains',Z.uid).onSnapshot(s=>{const m={};s.docs.forEach(d=>m[d.id]={...d.data(),id:d.id});
+   for(const r of Object.values(m))if(!Z.invites[r.id]&&r.status==='lobby'&&!r.players.includes(Z.uid)&&Date.now()-(r.createdAt||0)<3600e3){const h=r.info[r.host]||{};toast(`${h.name} lädt dich zu Casinoclash ein!`,{av:h.avatar,ms:7000})}
+   Z.invites=m;if(Z.view.name==='menu')render()},()=>{});
+ }
+ const h=(location.hash||'').replace(/^#/,'');
+ if(h.startsWith('tisch-')&&Z.online&&!DEMO){try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  const id=h.slice(6);if(/^[a-z0-9]{6,40}$/i.test(id)){const s=await DB().doc(`${PFAD}/${id}`).get().catch(()=>null);
+   if(s&&s.exists&&s.data().players.includes(Z.uid)){oeffneRaum(id);return}go({name:'menu'});ab18(()=>beitreten(id));return}}
+ go({name:'menu'});
+}
+boot();
+</script>
+</body>
+</html>

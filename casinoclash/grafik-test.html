@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="de">
+<head>
+<!-- ==========================================================================
+     CASINOCLASH · GRAFIK-TESTSEITE (casinoclash/grafik-test.html)
+     --------------------------------------------------------------------------
+     Grafik + Joystick ohne Spiel und ohne Datenbank ausprobieren.
+       grafik-test.html            Handy-Rahmen 390 px
+       grafik-test.html?b=360      Rahmenbreite 360 (auch 390, 430; auf dem Handy immer ganze Breite)
+       &bots=6                     Anzahl Fake-Figuren (0–9)
+       &direkt=1                   Fake-Figuren jedes Bild melden (ohne Weiterrechnen/Nachziehen)
+       &dpr=2                      devicePixelRatio vortäuschen (Leistung/Schärfe wie am Handy)
+       &rm=1                       „Bewegung reduzieren“ vortäuschen
+       &tv=1                       TV-Ansicht (ganze Karte, größere Schrift)
+     Eigene Figur: Joystick (Daumen unten aufsetzen) oder WASD/Pfeile. Steht man an einer
+     Station, erscheint unten rechts „Spielen“ → kurzes Fake-Spiel mit zufälligem Effekt.
+     Die Fake-Figuren laufen per CCKarte.weg() zwischen Stationen und melden ihre Lage nur
+     alle 2–3 s (wie übers Netz) – die Grafik rechnet sie weiter und zieht sie weich nach.
+     Oben: Knöpfe für Effekte, Blase, Schlussphase, Pause, Übersicht. Mini-Karte antippen = Übersicht.
+     window.G (Grafik), window.J (Joystick), window.__fps (Bildrate, 1×/s) für Tests in der Konsole.
+     ========================================================================== -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Casinoclash · Grafik testen</title>
+<meta name="theme-color" content="#12051c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%B0%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800;900&display=swap">
+<link rel="stylesheet" href="../shared/theme.css">
+<style>
+body{background:radial-gradient(120% 55% at 50% -10%,#4a1a6a 0%,rgba(74,26,106,0) 62%),radial-gradient(80% 40% at 100% 100%,rgba(255,62,165,.16),rgba(255,62,165,0) 70%),#0c0518}
+.tk{position:fixed;left:0;right:0;top:0;height:52px;z-index:30;display:flex;align-items:center;gap:6px;padding:0 10px;background:rgba(10,4,24,.88);border-bottom:1px solid rgba(255,255,255,.1);overflow-x:auto;scrollbar-width:none}
+.tk::-webkit-scrollbar{display:none}
+.tk b{font-family:var(--font-display);font-weight:400;font-size:17px;white-space:nowrap;margin-right:4px}
+.tk button{flex:none;height:36px;padding:0 10px;border-radius:10px;background:rgba(255,255,255,.1);font-weight:900;font-size:13px;white-space:nowrap}
+.tk button.an{background:#ffc53d;color:#2a1600}
+.tk .fps{flex:none;font-size:12px;color:var(--muted);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+.buehne{position:fixed;left:0;right:0;top:52px;bottom:0;display:flex;align-items:flex-start;justify-content:center;padding:8px 0}
+.rahmen{position:relative;width:390px;max-width:100%;height:100%;max-height:844px;border-radius:26px;overflow:hidden;background:#06020b;
+  box-shadow:0 0 0 8px #0a0718,0 0 0 10px rgba(255,255,255,.12),0 20px 60px rgba(0,0,0,.6)}
+@media (max-width:480px){.buehne{padding:0}.rahmen{width:100%!important;max-height:none;border-radius:0;box-shadow:none}}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;left:8px;right:8px;top:8px;display:flex;gap:6px;align-items:center;z-index:6;pointer-events:none}
+.hud span{background:rgba(10,4,24,.78);border:1px solid rgba(255,255,255,.14);border-radius:99px;padding:4px 10px;font-size:13px;font-weight:900;white-space:nowrap}
+.hud .gold{color:#ffc53d}
+#mini{position:absolute;right:8px;top:44px;width:84px;height:112px;z-index:6;border-radius:10px;overflow:hidden;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.18)}
+.spielen{position:absolute;right:16px;bottom:22px;z-index:7;min-height:60px;min-width:150px;padding:0 20px;border-radius:20px;font-family:var(--font-display);font-size:22px;color:#2a1600;
+  background:linear-gradient(#fff0a8,#ffc53d 45%,#e09a0f);box-shadow:0 5px 0 #8a5a00,0 10px 24px rgba(0,0,0,.5),0 0 24px rgba(255,197,61,.55);transform:scale(.6);opacity:0;pointer-events:none;transition:transform .18s cubic-bezier(.2,1.6,.4,1),opacity .12s}
+.spielen.an{transform:scale(1);opacity:1;pointer-events:auto}
+.spielen small{display:block;font-family:var(--font-body);font-size:11px;font-weight:900;opacity:.75;margin-top:-2px}
+.platte{position:absolute;left:0;right:0;bottom:0;height:34%;z-index:8;background:linear-gradient(#2a0c3a,#14061f);border-top:2px solid #ffc53d;border-radius:22px 22px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  transform:translateY(105%);transition:transform .25s cubic-bezier(.2,.9,.3,1)}
+.platte.an{transform:none}
+.platte .t{font-family:var(--font-display);font-size:26px;color:#ffc53d}
+.platte button{min-height:48px;padding:0 22px;border-radius:14px;background:rgba(255,255,255,.12);font-weight:900}
+.prot{position:fixed;left:8px;bottom:8px;z-index:30;max-width:min(40vw,300px);font-size:11px;line-height:1.35;color:var(--muted);background:rgba(10,4,24,.8);border-radius:10px;padding:6px 8px;pointer-events:none;white-space:pre-wrap}
+@media (max-width:900px){.prot{display:none}}
+</style>
+</head>
+<body>
+<div class="tk">
+ <b>🎰 Grafik-Test</b>
+ <button data-a="jackpot">🎉 Jackpot</button>
+ <button data-a="gross">🤑 Großgewinn</button>
+ <button data-a="gewinn">💰 Gewinn</button>
+ <button data-a="pleite">💥 Pleite</button>
+ <button data-a="trink">🍺 Trink</button>
+ <button data-a="blase">💬 Blase</button>
+ <button data-a="schluss">⏱ Schluss</button>
+ <button data-a="pause">⏸ Pause</button>
+ <button data-a="ueber">🗺 Übersicht</button>
+ <span class="fps" id="fps">– fps</span>
+</div>
+<div class="buehne"><div class="rahmen" id="rahmen">
+ <canvas id="cv"></canvas>
+ <div class="hud"><span>Runde 1/5</span><span id="uhr">3:00</span><span class="gold" id="chips">🟡 1.000</span></div>
+ <div id="mini" data-kein-joystick title="Übersicht"></div>
+ <button class="spielen" id="spielen">🎰 Spielen<small id="spName"></small></button>
+ <div class="platte" id="platte" data-kein-joystick><div class="t" id="plTitel">🎰</div><div id="plText" style="color:var(--muted);font-weight:800">dreht …</div><button id="aufstehen">Aufstehen</button></div>
+</div></div>
+<div class="prot" id="prot"></div>
+
+<script src="../shared/core.js"></script>
+<script src="karte.js"></script>
+<script src="steuerung.js"></script>
+<script src="grafik.js"></script>
+<script>
+'use strict';
+const Q=new URLSearchParams(location.search);
+/* ?dpr=2: Handy-Auflösung am PC nachstellen (nur Test) */
+if(Number(Q.get('dpr'))>0){const d=Number(Q.get('dpr'));Object.defineProperty(window,'devicePixelRatio',{get:()=>d})}
+/* ?rm=1: prefers-reduced-motion vortäuschen (nur Test) */
+if(Q.get('rm')==='1'){const mm=window.matchMedia.bind(window);window.matchMedia=q=>/reduced-motion/.test(q)?{matches:true,media:q,addEventListener(){},removeEventListener(){}}:mm(q)}
+const B=Number(Q.get('b'));if(B>=300&&B<=600)document.getElementById('rahmen').style.width=B+'px';
+const KA=CCKarte,K=KA.KARTE;
+const prot=document.getElementById('prot');const log=t=>{prot.textContent=(t+'\n'+prot.textContent).slice(0,900)};
+
+/* ---------- Spieler ---------- */
+const NAMEN=['Kai','Lena','Tobi','Mira','Jonas','Sophie','Ali','Nele','Ben'];
+const ich={uid:'ich',name:'Maximilian',avatar:{skin:'#F6D2B4',head:'rund',eyes:'sonnenbrille',mouth:'grinsen',hair:'stacheln',hc:'#2B1B12',extra:'ohne',shirt:'#3D8BFF',bg:'#FFC53D'}};
+const nBots=Math.max(0,Math.min(9,Q.get('bots')===null?6:Number(Q.get('bots'))||0));
+const bots=[];for(let i=0;i<nBots;i++)bots.push({uid:'bot'+i,name:NAMEN[i],avatar:randomAvatar()});
+const G=CCGrafik.neu(document.getElementById('cv'),{karte:KA,tv:Q.get('tv')==='1',proFrame,rand:{oben:40,unten:0}});
+G.setzeSpieler([ich,...bots],'ich');
+G.miniKarte(document.getElementById('mini'));
+window.G=G;
+
+/* ---------- eigene Figur + Joystick ---------- */
+let pos=KA.startPunkt(0),spielt=null;
+const J=CCSteuerung.joystick(document.getElementById('rahmen'),{aendern(){}});window.J=J;
+const btn=document.getElementById('spielen'),platte=document.getElementById('platte');
+let nah=null;
+function proFrame(dt,jetzt){
+ const alt=pos;const r=spielt?{x:0,y:0}:J.richtung();
+ pos=KA.bewegen(pos,r,dt);
+ G.ich({x:pos.x,y:pos.y,vx:dt?(pos.x-alt.x)/dt:0,vy:dt?(pos.y-alt.y)/dt:0,tun:spielt?spielt.id:''});
+ const n=spielt?null:KA.naheStation(pos.x,pos.y);
+ if(n!==nah){nah=n;G.markiere(n?n.id:null);btn.classList.toggle('an',!!n);
+  if(n){btn.firstChild.textContent=(CCGrafik.SPIEL_EMOJI[n.spiel]||'🎲')+' Spielen';document.getElementById('spName').textContent=n.name}}
+ tickBots(dt,jetzt);
+}
+btn.addEventListener('click',()=>{if(!nah)return;spielt=nah;pos={x:nah.platz.x,y:nah.platz.y};J.aktiv(false);btn.classList.remove('an');G.markiere(null);
+ document.getElementById('plTitel').textContent=(CCGrafik.SPIEL_EMOJI[spielt.spiel]||'')+' '+spielt.name;document.getElementById('plText').textContent='spielt …';platte.classList.add('an');
+ const s=spielt;setTimeout(()=>{if(spielt!==s)return;const z=Math.random();const art=z<.15?'jackpot':z<.4?'grossgewinn':z<.8?'gewinn':'pleite';
+  G.effekt(art,s.id);G.blase('ich',art==='pleite'?'💥 Pleite':'💰 +'+(art==='jackpot'?5000:art==='grossgewinn'?1200:150),2000);document.getElementById('plText').textContent=art;log('ich: '+art+' an '+s.id)},1400)});
+document.getElementById('aufstehen').addEventListener('click',()=>{spielt=null;platte.classList.remove('an');J.aktiv(true)});
+document.getElementById('mini').addEventListener('click',()=>{G.uebersicht();document.querySelector('[data-a=ueber]').classList.toggle('an')});
+
+/* ---------- Fake-Figuren ---------- */
+const direkt=Q.get('direkt')==='1';
+const BS=bots.map((b,i)=>({...b,p:KA.startPunkt(i+1),weg:[],ziel:null,tun:'',bis:0,naechste:0,v:{x:0,y:0},tempo:.6+Math.random()*.3}));
+function neuesZiel(b){const S=K.stationen;let s;for(let k=0;k<10;k++){s=S[Math.floor(Math.random()*S.length)];if(!BS.some(o=>o!==b&&o.ziel===s))break}
+ b.ziel=s;b.weg=KA.weg(b.p,s.platz);b.tun=''}
+function melden(b,jetzt){G.lage(b.uid,{x:b.p.x,y:b.p.y,vx:b.v.x,vy:b.v.y,t:jetzt,tun:b.tun},jetzt);b.naechste=jetzt+(direkt?0:2000+Math.random()*1000)}
+function tickBots(dt,jetzt){
+ const t=performance.now();
+ for(const b of BS){
+  let wechsel=false;
+  if(!b.ziel){neuesZiel(b);wechsel=true}
+  if(b.weg.length){const z=b.weg[0];const dx=z.x-b.p.x,dy=z.y-b.p.y,L=Math.hypot(dx,dy);
+   if(L<.08){b.weg.shift();wechsel=true;if(!b.weg.length){b.v={x:0,y:0};b.tun=b.ziel.id;b.bis=t+3500+Math.random()*4000}}
+   else{const f=Math.min(b.tempo,L/(KA.TEMPO*dt));const alt=b.p;b.p=KA.bewegen(b.p,{x:dx/L*f,y:dy/L*f},dt);const nv={x:(b.p.x-alt.x)/dt,y:(b.p.y-alt.y)/dt};
+    if(Math.hypot(nv.x-b.v.x,nv.y-b.v.y)>1.5)wechsel=true;b.v=nv}}
+  else if(b.tun&&t>b.bis){const z=Math.random();
+   if(z<.35){G.effekt('gewinn',b.tun);G.blase(b.uid,'💰 +'+(50+Math.floor(Math.random()*20)*50),2000)}
+   else if(z<.42){G.effekt('grossgewinn',b.tun);G.blase(b.uid,'🤑 +1.500',2200)}
+   else if(z<.5){G.effekt('pleite',b.tun);G.blase(b.uid,'💥 Pleite',1800)}
+   else if(z<.56){G.effekt('trink',{x:b.p.x,y:b.p.y});G.blase(b.uid,'🍺 Trink 2!',1800)}
+   else G.blase(b.uid,'😬 −100',1500);
+   b.ziel=null;b.tun='';wechsel=true}
+  if(direkt||wechsel&&jetzt>=b.naechste-1500||jetzt>=b.naechste)melden(b,jetzt);
+ }
+}
+
+/* ---------- Knöpfe ---------- */
+let schluss=false,pause=false;
+document.querySelector('.tk').addEventListener('click',e=>{const a=e.target.closest('button')?.dataset.a;if(!a)return;
+ const ort=nah?nah.id:{x:pos.x,y:pos.y-1};
+ if(a==='jackpot')G.effekt('jackpot',ort);
+ if(a==='gross')G.effekt('grossgewinn',ort);
+ if(a==='gewinn')G.effekt('gewinn',ort);
+ if(a==='pleite')G.effekt('pleite',ort);
+ if(a==='trink')G.effekt('trink',{x:pos.x,y:pos.y});
+ if(a==='blase')G.blase('ich','💰 +800',2200);
+ if(a==='schluss'){schluss=!schluss;pause=false;G.rundenLicht(schluss?'schluss':'normal');e.target.classList.toggle('an',schluss);document.querySelector('[data-a=pause]').classList.remove('an')}
+ if(a==='pause'){pause=!pause;schluss=false;G.rundenLicht(pause?'pause':'normal');e.target.classList.toggle('an',pause);document.querySelector('[data-a=schluss]').classList.remove('an')}
+ if(a==='ueber'){G.uebersicht();e.target.classList.toggle('an')}
+ log('Knopf: '+a)});
+
+/* ---------- Uhr + Bildrate ---------- */
+const t0=Date.now();setInterval(()=>{const r=Math.max(0,180-Math.floor((Date.now()-t0)/1000));document.getElementById('uhr').textContent=Math.floor(r/60)+':'+String(r%60).padStart(2,'0')},500);
+let n=0,tf=performance.now();(function z(t){n++;if(t-tf>=1000){window.__fps=Math.round(n*1000/(t-tf));document.getElementById('fps').textContent=window.__fps+' fps';n=0;tf=t}requestAnimationFrame(z)})(performance.now());
+log('Bereit: '+K.stationen.length+' Stationen, '+nBots+' Fake-Figuren');
+</script>
+</body>
+</html>
