@@ -178,6 +178,24 @@ const GAMES=[
   siege:(p,s)=>s.siege||0,
   werte:(p,s)=>[[fmt(s.punkte),'Punkte'],[s.siege||0,'Siege'],[s.spiele||0,'Partien'],[s.pokale||0,'Pokale'],[s.minispielSiege||0,'Minispiel-Siege'],[fmt(s.schluckeVerteilt),'Verteilt']]
  }
+ /* ---- Casinoclash (1.6.0) – Casino-Trinkspiel ab 18, Doku: docs/casinoclash.md ---- */
+ ,{
+  id:'casinoclash',
+  name:'Casinoclash',
+  emoji:'🎰',
+  pfad:'casinoclash/',
+  status:'live',
+  kurz:'Das Casino-Trinkspiel ab 18: als Figur durchs Casino laufen, Automaten, Blackjack, Roulette und Kugelfall – nach jeder Runde Schlucke im Laden kaufen und verteilen.',
+  tags:['🍻 Ab 18','👥 2–10','🎰 Casino','⚡ Live'],
+  farbe:['#FFC53D','#B8186E','#3A0A4F'],
+  spielstand:true,
+  live:true,
+  /* jackpots = geknackte Jackpots, rekordChips = bester Endstand, schluckeVerteilt = an andere verteilt */
+  punkte:(p,s)=>s.punkte||0,
+  muenzen:(p,s)=>s.muenzen||0,
+  siege:(p,s)=>s.siege||0,
+  werte:(p,s)=>[[fmt(s.punkte),'Punkte'],[s.siege||0,'Siege'],[s.spiele||0,'Abende'],[s.jackpots||0,'Jackpots'],[fmt(s.rekordChips),'Rekord-Chips'],[fmt(s.schluckeVerteilt),'Verteilt']]
+ }
  /* Nächstes Spiel hier anhängen, z. B.:
  ,{
   id:'wortjagd', name:'Wortjagd', emoji:'🔤', pfad:'wortjagd/', status:'bald',

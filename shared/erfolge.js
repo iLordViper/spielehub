@@ -41,7 +41,12 @@ const HUB_ERFOLGE=[
  /* Partyclash (1.5.0) */
  ['pokaljaeger','🏆','Pokaljäger','25 Pokale in Partyclash gesammelt',25,k=>k.stand('partyclash').pokale||0],
  ['wirt','🍻','Wirt des Abends','100 Schlucke in Partyclash verteilt',100,k=>k.stand('partyclash').schluckeVerteilt||0],
- ['minispielkoenig','🎮','Minispielkönig','25 Partyclash-Minispiele gewonnen',25,k=>k.stand('partyclash').minispielSiege||0]
+ ['minispielkoenig','🎮','Minispielkönig','25 Partyclash-Minispiele gewonnen',25,k=>k.stand('partyclash').minispielSiege||0],
+ /* Casinoclash (1.6.0) */
+ ['jackpot','🎰','Jackpot!','Einen Jackpot in Casinoclash geknackt',1,k=>k.stand('casinoclash').jackpots||0],
+ ['highroller','💎','Highroller','Eine Casinoclash-Partie mit 10.000 Chips beendet',10000,k=>k.stand('casinoclash').rekordChips||0],
+ ['comeback','🔄','Comeback','Casinoclash gewonnen, obwohl du pleite warst',1,k=>k.stand('casinoclash').comebacks||0],
+ ['schildwall','🛡️','Schildwall','25 Schlucke mit Schilden abgewehrt',25,k=>k.stand('casinoclash').abgewehrt||0]
 ];
 /* Kontext für einen Spieler bauen und alle Erfolge auswerten. */
 function erfolgeVon(p,uid){
