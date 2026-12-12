@@ -159,6 +159,24 @@ const GAMES=[
   muenzen:(p,s)=>s.muenzen||0,
   siege:(p,s)=>s.siege||0,
   werte:(p,s)=>[[fmt(s.punkte),'Punkte'],[s.siege||0,'Siege'],[s.spiele||0,'Partien'],[s.volltreffer||0,'Volltreffer'],[fmt(s.fragen),'Fragen'],[fmt(s.rekord),'Solo-Rekord']]
+ },
+ /* ---- Partyclash (1.5.0) – Party-Brettspiel ab 18, Doku: docs/partyclash.md ---- */
+ {
+  id:'partyclash',
+  name:'Partyclash',
+  emoji:'🏝️',
+  pfad:'partyclash/',
+  status:'live',
+  kurz:'Das Party-Brettspiel ab 18: würfeln, Pokale jagen, nach jeder Runde ein Minispiel – und die Gewinner verteilen Schlucke.',
+  tags:['🍻 Ab 18','👥 2–10','🎮 Minispiele','⚡ Live'],
+  farbe:['#FF3EA5','#7A3BFF','#3B1180'],
+  spielstand:true,
+  live:true,
+  /* pokale = gesammelte Pokale, schluckeVerteilt = an andere verteilt, minispielSiege = gewonnene Minispiele */
+  punkte:(p,s)=>s.punkte||0,
+  muenzen:(p,s)=>s.muenzen||0,
+  siege:(p,s)=>s.siege||0,
+  werte:(p,s)=>[[fmt(s.punkte),'Punkte'],[s.siege||0,'Siege'],[s.spiele||0,'Partien'],[s.pokale||0,'Pokale'],[s.minispielSiege||0,'Minispiel-Siege'],[fmt(s.schluckeVerteilt),'Verteilt']]
  }
  /* Nächstes Spiel hier anhängen, z. B.:
  ,{

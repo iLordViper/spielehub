@@ -37,7 +37,11 @@ const HUB_ERFOLGE=[
  ['spuernase','🔎','Spürnase','10 Agenten mit enttarnt',10,k=>k.stand('agentenclash').enttarnt||0],
  ['rudel','🐺','Rudelführer','5 Siege als Werwolf',5,k=>k.stand('nachtclash').wolfSiege||0],
  ['ueberleber','🌅','Überlebenskünstler','10 Nachtclash-Partien bis zum Ende überlebt',10,k=>k.stand('nachtclash').ueberlebt||0],
- ['augenmass','🎯','Augenmaß','10 Volltreffer in Schätzclash',10,k=>k.stand('schaetzclash').volltreffer||0]
+ ['augenmass','🎯','Augenmaß','10 Volltreffer in Schätzclash',10,k=>k.stand('schaetzclash').volltreffer||0],
+ /* Partyclash (1.5.0) */
+ ['pokaljaeger','🏆','Pokaljäger','25 Pokale in Partyclash gesammelt',25,k=>k.stand('partyclash').pokale||0],
+ ['wirt','🍻','Wirt des Abends','100 Schlucke in Partyclash verteilt',100,k=>k.stand('partyclash').schluckeVerteilt||0],
+ ['minispielkoenig','🎮','Minispielkönig','25 Partyclash-Minispiele gewonnen',25,k=>k.stand('partyclash').minispielSiege||0]
 ];
 /* Kontext für einen Spieler bauen und alle Erfolge auswerten. */
 function erfolgeVon(p,uid){
