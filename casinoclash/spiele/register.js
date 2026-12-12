@@ -26,6 +26,7 @@
      id, name, emoji, regel (1 Satz), anleitung (2–3 Sätze)
      minEinsatz, maxEinsatz (null = alles), maxQuote (höchste Auszahlung ÷ Einsatz)
      gemeinsam (bool)
+     vollbild (bool, optional): true = index.html macht die Platte so hoch wie die Halle
      oeffnen(el, opt) → {schliessen(), rundenende()}
      rundenende()                       offene Züge sofort fair abschließen
      simulieren(rng, einsatz, wahl) → {gewinn, einsatz?, extra}
@@ -44,7 +45,8 @@
      botEinsatz(rng, chips, min, max) → typischer Bot-Einsatz (10/50/100/500-Raster)
 
    HELFER MIT DOM (nur im Browser)
-     P = helfer.platte(el, opt, def, {farbe, lichter, knopf})   die gemeinsame Platte:
+     P = helfer.platte(el, opt, def, {farbe, lichter, titel, zuText})   die gemeinsame Platte:
+       (zuText z. B. '✕ Aufstehen' = breiter Schließen-Knopf, für Vollbild-Spiele)
        P.wurzel, P.buehne, P.fuss               Gerüst (Kopf ist fertig)
        P.leinwand(eltern)  → L {c, ctx, b, h, dpr, beiGroesse}  Canvas (dpr ≤ 2)
        P.schleife(fn(dt, t))                    eine rAF-Schleife für alles
@@ -121,7 +123,11 @@ const TOENE={
   pleite:'Pleite',
   rundeStart:'Runde beginnt',
   rundeEnde:'Runde vorbei',
-  tick:'Ticken (letzte Sekunden)'
+  tick:'Ticken (letzte Sekunden)',
+  freispiele:'Automat: Freispiele ausgelöst (Fanfare mit Glitzer)',
+  streu:'Automat: Streu-/Wild-Symbol rastet ein (wert 0…1 = wie viele schon, Tonhöhe steigt)',
+  ausbreiten:'Automat: Sondersymbol breitet sich über die Walze aus (Schimmer nach oben)',
+  linie:'Automat: eine Gewinnlinie wird gezeigt (wert 0…1 = welche, Tonhöhe)'
 };
 const EINSAETZE=[10,50,100,500,'alles'];
 
@@ -139,6 +145,7 @@ function pruefeDef(d){
   if(typeof d.gemeinsam!=='boolean')return 'gemeinsam muss true/false sein';
   for(const k of ['oeffnen','rundenende','simulieren','bot'])if(typeof d[k]!=='function')return k+' fehlt';
   if(d.gemeinsam&&typeof d.drehungen!=='function')return 'gemeinsame Spiele brauchen drehungen(runde)';
+  if(d.vollbild!==undefined&&typeof d.vollbild!=='boolean')return 'vollbild muss true/false sein (oder fehlen)';
   return '';
 }
 function registrieren(def){
@@ -228,6 +235,7 @@ const CSS=`
 .ccs-geld.minus{color:#FFB3C4}
 .ccs-zu{flex:none;width:44px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:20px;color:rgba(255,255,255,.8)}
 .ccs-zu:active{background:rgba(255,255,255,.1)}
+.ccs-zu.breit{width:auto;height:36px;padding:0 13px;margin-right:4px;border-radius:99px;font-size:14.5px;font-weight:900;white-space:nowrap;color:#fff;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.3)}
 .ccs-buehne{flex:1;min-height:0;position:relative;overflow:hidden}
 .ccs-buehne>canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
 .ccs-fx{pointer-events:none;z-index:6}
@@ -288,7 +296,7 @@ function platte(ziel,opt,def,o){
   const kopf=el('div','ccs-kopf',P.wurzel);
   P.titel=el('div','ccs-titel',kopf,o.titel||(def.emoji+' '+def.name));
   const geld=el('div','ccs-geld',kopf);el('i','',geld);const geldZahl=el('span','',geld,'0');
-  const zu=el('button','ccs-zu',kopf,'✕');zu.title='Aufstehen';zu.setAttribute('aria-label','Aufstehen');
+  const zu=el('button','ccs-zu'+(o.zuText?' breit':''),kopf,o.zuText||'✕');zu.title='Aufstehen';zu.setAttribute('aria-label','Aufstehen');
   zu.onclick=()=>{P.ton('klick');if(opt.schliessen)opt.schliessen()};
   P.buehne=el('div','ccs-buehne',P.wurzel);
   P.fuss=el('div','ccs-fuss',P.wurzel);

@@ -14,7 +14,8 @@
        Math.random eine Ausnahme wirft
      - simulieren: gleicher Zufall = gleiche Ergebnisse
      - Auszahlungsquoten über 1 Mio. simulierte Züge je Variante in den Bändern
-       (Automat 94–97 % je Thema, Blackjack 98–100 %, Roulette 97,3 %, Kugelfall
+       (Automat 101–104 % exakt je Thema, Freispiele alle 60–120 Drehs, Treffer ≥ 33 %,
+       ein Zug je Freispiel-Serie und fertig genau einmal, Risiko-Spiel; Blackjack 98–100 %, Roulette 97,3 %, Kugelfall
        96–98 % je Risiko); gewinn ganzzahlig, ≥ 0, ≤ einsatz × maxQuote
      - Bots: deterministisch, Einsätze passen zu den Chips, Gewinne gedeckelt,
        Schnitt plausibel; ohne Chips kein Zug
@@ -84,7 +85,7 @@ pruefe('toene.js: Aufrufe in Node werfen nicht',still);
 }
 
 /* ---------- Vertragsfelder ---------- */
-const ERWARTET={automat:{maxQuote:500,gemeinsam:false},blackjack:{maxQuote:2.5,gemeinsam:false},roulette:{maxQuote:36,gemeinsam:true},kugelfall:{maxQuote:50,gemeinsam:false}};
+const ERWARTET={automat:{maxQuote:1000,gemeinsam:false},blackjack:{maxQuote:2.5,gemeinsam:false},roulette:{maxQuote:36,gemeinsam:true},kugelfall:{maxQuote:50,gemeinsam:false}};
 for(const d of L){
   const n=d.id;
   pruefe(n+': Prüfung des Registers',CC._pruefeDef(d)==='',CC._pruefeDef(d));
@@ -173,17 +174,60 @@ function quote(d,wahl,n,einsatz){
 }
 sperren();
 try{
-  const A=CC.hole('automat');
+  const A=CC.hole('automat');const AK=A._konst;const ATOL=SCHNELL?.08:0;   // Freispiele + 1000× streuen bei 100.000 Drehs stark
+  pruefe('Automat: vollbild = true',A.vollbild===true);
+  const treffer={};
   for(const th of Object.keys(A.THEMEN)){
     const ex=A._quote(th);const s=quote(A,{thema:th},N,100);
-    info('Automat '+th+': '+prozent(s.q)+' simuliert ('+N.toLocaleString('de-DE')+' Drehs), exakt '+prozent(ex)+', Dreh mit Gewinn '+prozent(s.treffer)+', Jackpots '+(s.extras.jackpot||0)+', höchster Faktor '+s.maxF);
-    pruefe('Automat '+th+': exakte Quote 94–97 %',ex>=.94&&ex<=.97,prozent(ex));
-    pruefe('Automat '+th+': simulierte Quote 94–97 %',s.q>=.94-TOL&&s.q<=.97+TOL,prozent(s.q));
+    /* Basisdreh: Treffer und Freispiel-Häufigkeit direkt aus der Regel */
+    const r=H.zufall(777,th);let hit=0,frei=0,mehrFrei=0,maxEinh=0;const M=SCHNELL?60000:300000;
+    for(let i=0;i<M;i++){const d=A._drehen(r,th);if(d.b.einh>0)hit++;if(d.serie){frei++;if(d.serie.anzahl>AK.FREI_START)mehrFrei++}if(d.einh>maxEinh)maxEinh=d.einh}
+    treffer[th]=hit/M;
+    info('Automat '+th+': '+prozent(s.q)+' simuliert ('+N.toLocaleString('de-DE')+' Drehs), exakt '+prozent(ex.quote)+
+      ' (Linien '+prozent(ex.linien)+', Streu '+prozent(ex.streu)+', Freispiele '+prozent(ex.freispiele)+'), Freispiele alle '+Math.round(ex.freiAlle)+
+      ' (simuliert '+Math.round(M/frei)+', davon '+Math.round(mehrFrei/frei*100)+' % nachgelegt), Ø Serie '+ex.jeSerie.toFixed(1)+'×, Treffer '+prozent(hit/M)+', Jackpots ≥200× '+(s.extras.jackpot||0)+', höchster Faktor '+s.maxF);
+    pruefe('Automat '+th+': exakte Quote 101–104 %',ex.quote>=1.01&&ex.quote<=1.04,prozent(ex.quote));
+    pruefe('Automat '+th+': simulierte Quote 100–105 % (1000×-Deckel, Streuung)',s.q>=1.00-ATOL&&s.q<=1.05+ATOL,prozent(s.q));
+    pruefe('Automat '+th+': Freispiele alle 60–120 Drehs (exakt)',ex.freiAlle>=60&&ex.freiAlle<=120,ex.freiAlle);
+    pruefe('Automat '+th+': Freispiele simuliert alle 55–130 Drehs',M/frei>=55&&M/frei<=130,M/frei);
+    pruefe('Automat '+th+': Treffer ≥ 33 % der Drehs',hit/M>=.33,prozent(hit/M));
+    pruefe('Automat '+th+': Deckel '+AK.MAX_QUOTE+'× hält',maxEinh<=AK.MAX_QUOTE*AK.ANZ_LINIEN,maxEinh);
     pruefe('Automat '+th+': Gewinne gültig',!s.fehler,s.fehler);
+    pruefe('Automat '+th+': extra.freispiele kommt vor',(s.extras.freispiele||0)>N/200,s.extras.freispiele);
   }
-  /* Volatilität: Frucht trifft öfter als Weltall */
-  const fr=quote(A,{thema:'frucht'},50000,100),we=quote(A,{thema:'weltall'},50000,100);
-  pruefe('Automat: Fruchtgold trifft öfter als Sternenfall',fr.treffer>we.treffer*1.5,prozent(fr.treffer)+' vs '+prozent(we.treffer));
+  pruefe('Automat: Fruchtgold trifft öfter als Sternenfall und Goldrausch',treffer.frucht>treffer.weltall&&treffer.frucht>treffer.gold,JSON.stringify(treffer));
+  /* Jackpot nur ab 200× */
+  {const r=H.zufall(99,'jp');let ok=true,bsp='';
+    for(let i=0;i<60000&&ok;i++){const x=A.simulieren(r,100,{thema:'weltall'});const soll=x.gewinn>=AK.JACKPOT_AB*100;if(!!x.extra.jackpot!==soll){ok=false;bsp=JSON.stringify(x)}}
+    pruefe('Automat: extra.jackpot genau ab '+AK.JACKPOT_AB+'× Einsatz',ok,bsp)}
+  /* Ein Zug je Dreh inkl. Freispiel-Serie; fertig genau einmal (auch bei „schliessen“ mitten in der Serie) */
+  {const r=H.zufall(4242,'zug');
+    const attrappe=()=>{const z={setzen:0,fertig:[]};z.fn=(e,info)=>{z.setzen++;return {ende:(g,x)=>z.fertig.push({g,x})}};return z};
+    let Z=null,a=null;
+    for(let i=0;i<20000&&!Z;i++){const t=attrappe();const D=A._neuerZug('gold',100,t.fn,r);if(D.d.serie){Z=D;a=t}else D.nehmen()}
+    pruefe('Automat: Dreh mit Freispielen gefunden',!!Z);
+    if(Z){
+      pruefe('Automat: Serie = ein setzen',a.setzen===1,a.setzen);
+      pruefe('Automat: Serie vorab komplett berechnet',Z.d.serie.spiele.length===Z.d.serie.anzahl&&Z.d.serie.anzahl>=AK.FREI_START,Z.d.serie.spiele.length+'/'+Z.d.serie.anzahl);
+      pruefe('Automat: vor dem Ende kein fertig',a.fertig.length===0);
+      Z.nehmen();Z.nehmen();   // „schliessen“ + späteres Ende der Animation
+      pruefe('Automat: fertig genau einmal',a.fertig.length===1,a.fertig.length);
+      pruefe('Automat: fertig = Gesamtgewinn inkl. Freispiele',a.fertig[0]&&a.fertig[0].g===Z.gewinn&&Z.gewinn===Math.round(100*Z.d.einh/AK.ANZ_LINIEN),a.fertig[0]&&a.fertig[0].g+' vs '+Z.gewinn);
+      pruefe('Automat: extra.freispiele beim Auslösen',a.fertig[0]&&a.fertig[0].x.freispiele===true);
+      pruefe('Automat: nach fertig kein Risiko mehr',Z.risiko(true)===null);
+    }
+    /* Risiko: verdoppeln bis höchstens 5×, verlieren = 0, alles ein Zug */
+    let geprueft=0,okR=true,bsp='';
+    for(let i=0;i<4000&&geprueft<300;i++){
+      const t=attrappe();const D=A._neuerZug('frucht',100,t.fn,r);
+      if(!(D.gewinn>0&&D.risikoMoeglich())){D.nehmen();continue}
+      geprueft++;let erwartet=D.gewinn,runden=0;
+      while(D.risikoMoeglich()){const x=D.risiko(i%2===0);runden++;if(x.ok)erwartet*=2;else{erwartet=0;break}}
+      D.nehmen();D.nehmen();
+      if(t.fertig.length!==1||t.fertig[0].g!==erwartet||runden>AK.RISIKO_MAX||t.setzen!==1){okR=false;bsp=JSON.stringify({fertig:t.fertig,erwartet,runden})}
+    }
+    pruefe('Automat: Risiko-Spiel bleibt ein Zug, zahlt ×2 oder 0, höchstens '+AK.RISIKO_MAX+' Runden',okR&&geprueft>50,bsp||geprueft);
+  }
   /* Gewinn bei kleinem Einsatz ganzzahlig */
   const k=quote(A,{thema:'frucht'},20000,10);pruefe('Automat: Einsatz 10 → ganze Chips',!k.fehler,k.fehler);
 
