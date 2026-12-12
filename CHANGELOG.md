@@ -1,5 +1,29 @@
 # Änderungen
 
+## 1.6.0 – 12.12.2026 – Casinoclash, das Casino-Trinkspiel
+
+**Neues Spiel: Casinoclash** (`casinoclash/`, Doku: `docs/casinoclash.md`, Plan: `docs/casinoclash-plan.md`) – Trinkspiel ab 18, 2–10 Leute, jeder am eigenen Handy, **kein Chat**, nur Spielgeld.
+- Jeder läuft als Figur (Hub-Avatar) mit dem **Joystick** durch das „Neon-Palast“-Casino und spielt, was er will – alle gleichzeitig, Runden à 3 Minuten, Chips zählen über alle Runden (Start 1.000).
+- **Spielautomaten** mit 5 Walzen × 3 Reihen, 10 Linien, selbst gezeichneten Symbolen und **Freispielen** in 3 Themen (Fruchtgold, Goldrausch mit Sondersymbol, Sternenfall mit Multiplikator-Portalen), Autostart, Turbo, Gewinntabelle, Risiko-Spiel; etwas bessere Quote als normal (~102–103 %). Am Automaten füllt das Spiel den ganzen Bildschirm, „✕ Aufstehen“ oder die Zurück-Taste schließt.
+- **Blackjack** (5 Plätze je Tisch), **Roulette** (ein gemeinsamer Kessel, alle sehen dieselbe Kugel), **Kugelfall**.
+- **Schlucke nur nach der Runde:** 1 Minute **Shop-Phase** – Platz 1/2/3 verteilt 3/2/1 gratis, der größte Verlierer trinkt 2; weitere Schlucke im Laden **kaufen** (1. = 100, 2. = 200, 3. = 300 Chips …) und **🛡️ Schilde** (1 Schild wehrt 1 Schluck ab). Letzte Runde = Highroller (Platz-Schlucke doppelt).
+- Pleite → Notkredit, keiner fliegt raus. Härte Locker/Normal/Eskalation, Modus **Ohne Alkohol**, Demo mit Bots (`?demo`).
+- **📺 TV-Ansicht:** `…/casinoclash/?tv=CODE` am Fernseher – ganze Halle mit allen Figuren, Rangliste, Restzeit, Jackpot-/Freispiel-/Schild-Einblendungen, Shop-Phase und Siegerehrung; geht bei „Nochmal“ automatisch mit. Link steht im Warteraum.
+- Leiterwechsel, wenn ein Handy hängt; **automatischer Wiedereinstieg** nach Neuladen; verpasste Siegerehrung wird nachgetragen.
+
+**Live-Test 12.12.2026** (echte Datenbank, 3 Testspieler + Fernseher, danach alles gelöscht)
+- Ganze Partie über 3 Runden: Beitreten per Code, Automat, Shop mit Kauf und Schild, Trink-Hinweis, Neuladen mitten in der Runde, Siegerehrung, Hub-Gutschrift; TV-Ansicht live. Dabei gefunden und behoben: nach dem Neuladen musste man erst „Weiter“ tippen.
+
+**Hub**
+- Kachel „Casinoclash“ (Punkte, Siege, Abende, Jackpots, Rekord-Chips, Verteilt), Münzen wie immer (Sieg 5, sonst 1).
+- 4 neue Erfolge: 🎰 Jackpot!, 💎 Highroller (10.000 Chips), 🔄 Comeback (Sieg nach Pleite), 🛡️ Schildwall (25 Schlucke abgewehrt). „Allrounder“ verlangt jetzt alle 9 Spiele.
+
+**Datenbank** (Regeln vorher gesichert in spielehub-sicherungen/2026-12-12_regeln-vor-1.6.0)
+- `casinoclash` in der Liste der großen Warteräume. Am 12.12.2026 um 17:01 veröffentlicht.
+
+**Werkzeuge**
+- `tools/datensicherung.mjs` sichert Casinoclash mit.
+
 ## 1.5.0 – 11.12.2026 – Partyclash, das Party-Brettspiel
 
 **Neues Spiel: Partyclash** (`partyclash/`, Doku: `docs/partyclash.md`, Plan: `docs/partyclash-plan.md`) – Trinkspiel ab 18, 2–10 Leute, jeder am eigenen Handy, **kein Chat**.
