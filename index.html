@@ -79,6 +79,8 @@
 <script src="shared/core.js"></script>
 <script src="shared/firebase.js"></script>
 <script src="shared/games.js"></script>
+<!-- Hub-Erfolge fürs Profil (braucht GAMES aus games.js). Fehlte bis 12.12.2026 – darum stürzte der Profil-Tab ab. -->
+<script src="shared/erfolge.js"></script>
 <script>
 /* ==========================================================================
    HUB-LOGIK
@@ -261,7 +263,9 @@ function showProfile(id){
 /* ---------- 4. Aktionen ----------
    Jeder Knopf hat data-a="aktionsname" (und oft data-v="wert"). */
 const A={
- tab(ds,el,e){e.preventDefault();closeOverlay();go({name:ds.v})},
+ tab(ds,el,e){e.preventDefault();closeOverlay();
+  if(!H.me&&ds.v==='profil'){go({name:'onboard',av:randomAvatar(),et:'skin'});return}   // noch kein Charakter → erst anlegen
+  go({name:ds.v})},
  boardTab(ds){H.boardGame=ds.v;render(false)},
  showProfile(ds){showProfile(ds.v)},
  closeOvl(){closeOverlay()},
